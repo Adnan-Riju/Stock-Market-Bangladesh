@@ -208,7 +208,7 @@ python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
 ```bash
 python tests/test_system.py
 ```
-**Status**: `✅ ALL 13 TESTS PASSED SUCCESSFULLY! (100/100 SYSTEM READY)`
+**Status**: `✅ ALL 14 TESTS PASSED SUCCESSFULLY! (100/100 SYSTEM READY)`
 
 ---
 

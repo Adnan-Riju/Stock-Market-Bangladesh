@@ -236,6 +236,77 @@ def test_rumor_verifier_tool():
     assert chat_res["card_data"] is not None
     assert "verdict" in chat_res["card_data"]
 
+from tools.signals_tools import generate_dse_buy_sell_signals, calculate_portfolio_pnl_metrics
+from tools.dse_tools import fetch_live_dse_prices
+
+def test_buy_sell_signals_and_portfolio_pnl():
+    """14. Test AI Buy/Sell Signals & Portfolio Real-Time P&L Engine."""
+    # A. Buy/Sell Signals
+    signals = generate_dse_buy_sell_signals()
+    assert "buy_signals" in signals
+    assert "sell_signals" in signals
+    assert len(signals["buy_signals"]) >= 3
+    assert len(signals["sell_signals"]) >= 2
+    
+    # Check top buy signal structure
+    top_buy = signals["buy_signals"][0]
+    assert "symbol" in top_buy
+    assert "target_price" in top_buy
+    assert "profit_potential_pct" in top_buy
+    assert "stop_loss" in top_buy
+    assert top_buy["action"] == "BUY"
+    
+    # Check top sell signal structure
+    top_sell = signals["sell_signals"][0]
+    assert "symbol" in top_sell
+    assert "target_price" in top_sell
+    assert "profit_potential_pct" in top_sell
+    assert top_sell["action"] == "SELL"
+
+    # B. Portfolio Holdings & P&L Calculation
+    demo_email = "adnan@dse.com.bd"
+    holdings = memory_store.get_user_holdings(demo_email)
+    assert len(holdings) > 0
+    
+    live_px = fetch_live_dse_prices()
+    pnl_res = calculate_portfolio_pnl_metrics(holdings, live_px)
+    assert "total_invested_bdt" in pnl_res
+    assert "total_current_value_bdt" in pnl_res
+    assert "total_pnl_bdt" in pnl_res
+    assert "total_pnl_pct" in pnl_res
+    assert "enriched_holdings" in pnl_res
+    assert len(pnl_res["enriched_holdings"]) == len(holdings)
+    
+    first_h = pnl_res["enriched_holdings"][0]
+    assert "pnl_bdt" in first_h
+    assert "status" in first_h
+    assert first_h["status"] in ["PROFIT", "LOSS", "BREAKEVEN"]
+
+    # C. Test Buy & Sell trade execution in memory store
+    test_email = "pnl_test_user@dse.com.bd"
+    # Buy 100 shares
+    buy_res = memory_store.add_or_update_holding(test_email, "SQURPHARMA", 100, 200.0, "Test Position")
+    assert buy_res["success"] is True
+    
+    user_h = memory_store.get_user_holdings(test_email)
+    assert len(user_h) == 1
+    assert user_h[0]["symbol"] == "SQURPHARMA"
+    assert user_h[0]["shares"] == 100
+    
+    # Sell 50 shares
+    sell_res = memory_store.sell_holding(test_email, "SQURPHARMA", 50, 220.0)
+    assert sell_res["success"] is True
+    assert sell_res["realized_pnl"] == 1000.0  # (220 - 200) * 50
+    assert sell_res["realized_pnl_pct"] == 10.0
+    
+    # Verify remaining 50 shares
+    rem_h = memory_store.get_user_holdings(test_email)
+    assert len(rem_h) == 1
+    assert rem_h[0]["shares"] == 50
+    
+    # Clean up test user
+    memory_store.delete_holding(test_email, rem_h[0]["id"])
+
 def run_all_tests():
     print("=== Running System Integration Tests ===")
     print("1. Testing DSE Profile & Historical Data...")
@@ -289,9 +360,14 @@ def run_all_tests():
     print("13. Testing 🕵️ DSE Fake News & Rumor Forensic Engine...")
     test_rumor_verifier_tool()
     print("   -> Rumor & Fake News Forensic Analyzer Passed!")
+
+    print("14. Testing 💰 AI Buy/Sell Signals & Real-Time Profit/Loss (P&L) Engine...")
+    test_buy_sell_signals_and_portfolio_pnl()
+    print("   -> Buy/Sell & Profit/Loss Engine Passed!")
     
-    print("\n✅ ALL 13 TESTS PASSED SUCCESSFULLY! (100/100 SYSTEM READY)")
+    print("\n✅ ALL 14 TESTS PASSED SUCCESSFULLY! (100/100 SYSTEM READY)")
 
 if __name__ == "__main__":
     run_all_tests()
+
 

@@ -47,6 +47,10 @@ from tools.valuation_tools import (
     calculate_dse_break_even,
     screen_dse_category_nav_risk
 )
+from tools.signals_tools import (
+    generate_dse_buy_sell_signals,
+    calculate_portfolio_pnl_metrics
+)
 
 try:
     from streamlit_autorefresh import st_autorefresh
@@ -1459,54 +1463,60 @@ with st.sidebar:
                             st.error(reg_res.get("error", "Registration failed!"))
         st.markdown('</div>', unsafe_allow_html=True)
 
-    # ----------------- SIDEBAR NAVIGATION (MATCHING EXACT REFERENCE IMAGE 2) -----------------
+    # ----------------- SIDEBAR NAVIGATION (SIDE TAB BAR) -----------------
     if "selected_view" not in st.session_state:
-        st.session_state.selected_view = "Active Stocks"
+        st.session_state.selected_view = "Dashboard"
 
     current_view = st.session_state.selected_view
 
-    # Top Section: Active Stocks, Dividend Insights, Trending Stocks Chat, Hybrid Funds
+    # Top Section: Core Trading & Analysis Side Tabs
     top_nav_items = [
-        "Active Stocks",
-        "🦅 Bird's Eye View",
-        "Dividend Insights",
-        "Trending Stocks Chat",
-        "Hybrid Funds"
+        ("📊 Dashboard", "Dashboard", None),
+        ("⚡ Active Stocks", "Active Stocks", None),
+        ("💰 Buy / Sell / Profit", "Buy / Sell / Profit", "New"),
+        ("🤖 Agents", "Agents", "12 AI"),
+        ("⚡ Hybrid Funds", "Hybrid Funds", None)
     ]
 
-    for item in top_nav_items:
-        is_active = (current_view == item)
+    for label, view_val, badge in top_nav_items:
+        is_active = (current_view == view_val or current_view == label)
         act_class = "nav-active-item" if is_active else "nav-idle-item"
         st.markdown(f'<div class="{act_class}">', unsafe_allow_html=True)
-        if st.button(item, key=f"nav_top_{item}", use_container_width=True):
-            st.session_state.selected_view = item
-            st.rerun()
+        if badge:
+            c_nv1, c_nv2 = st.columns([3.8, 1.2])
+            with c_nv1:
+                if st.button(label, key=f"nav_top_{view_val}", use_container_width=True):
+                    st.session_state.selected_view = view_val
+                    st.rerun()
+            with c_nv2:
+                render_html(f'<div style="margin-top: 7px;"><span class="tree-badge-new">{badge}</span></div>')
+        else:
+            if st.button(label, key=f"nav_top_{view_val}", use_container_width=True):
+                st.session_state.selected_view = view_val
+                st.rerun()
         st.markdown('</div>', unsafe_allow_html=True)
 
-    # Divider Section Header: 👥 ACCOUNT & Portfolio Parent (Exact Image 2)
+    # Divider Section Header: 👥 ACCOUNT & PORTFOLIO
     render_html("""
-    <div style="margin-top: 22px; margin-bottom: 6px; padding-left: 2px;">
+    <div style="margin-top: 18px; margin-bottom: 6px; padding-left: 2px;">
         <div style="font-size: 10.5px; color: #64748b; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; display: flex; align-items: center; gap: 6px;">
-            <span style="font-size: 12px;">👥</span> ACCOUNT
-        </div>
-        <div style="font-size: 13.5px; font-weight: 600; color: #cbd5e1; margin-top: 10px; margin-bottom: 4px; padding-left: 2px;">
-            Portfolio
+            <span style="font-size: 12px;">📁</span> SYSTEM & HISTORY
         </div>
     </div>
     """)
 
-    # Tree Branch Structure: Settings, History, News (New), Feedback
+    # Tree Branch Structure: News, History, Settings, Feedback
     render_html('<div class="sidebar-tree-box">')
 
     tree_sub_items = [
-        ("Settings", None),
-        ("History", None),
-        ("News", "New"),
-        ("Feedback", None)
+        ("📰 News", "News", "Live"),
+        ("📜 History", "History", None),
+        ("⚙️ Settings", "Settings", None),
+        ("💬 Feedback", "Feedback", None)
     ]
 
-    for item_name, badge_text in tree_sub_items:
-        is_active = (current_view == item_name)
+    for label, view_val, badge_text in tree_sub_items:
+        is_active = (current_view == view_val or current_view == label)
         act_class = "nav-active-item" if is_active else "nav-idle-item"
         
         st.markdown(f'<div class="tree-row-wrapper {act_class}">', unsafe_allow_html=True)
@@ -1514,14 +1524,14 @@ with st.sidebar:
         if badge_text:
             c_tb1, c_tb2 = st.columns([3.8, 1.2])
             with c_tb1:
-                if st.button(item_name, key=f"nav_tree_{item_name}", use_container_width=True):
-                    st.session_state.selected_view = item_name
+                if st.button(label, key=f"nav_tree_{view_val}", use_container_width=True):
+                    st.session_state.selected_view = view_val
                     st.rerun()
             with c_tb2:
                 render_html(f'<div style="margin-top: 7px;"><span class="tree-badge-new">{badge_text}</span></div>')
         else:
-            if st.button(item_name, key=f"nav_tree_{item_name}", use_container_width=True):
-                st.session_state.selected_view = item_name
+            if st.button(label, key=f"nav_tree_{view_val}", use_container_width=True):
+                st.session_state.selected_view = view_val
                 st.rerun()
                 
         st.markdown('</div>', unsafe_allow_html=True)
@@ -1722,14 +1732,14 @@ def _fmt_ribbon_change(chg_val, chg_pct):
     sign = "+" if chg_val >= 0 else ""
     col = "text-green" if chg_val >= 0 else "text-red"
     arrow = "↗" if chg_val >= 0 else "↘"
-    return f'<span class="ribbon-change {col}">{arrow} {sign}{chg_val:.2f} {sign}{chg_pct:.2f}%</span>'
-
 # =====================================================================
 # VIEW ROUTING BASED ON SIDEBAR SELECTION
 # =====================================================================
 
-if selected_view in ["Active Stocks", "⚡ Active Stocks"]:
-    # ----------------- TOP DASHBOARD HEADER BAR (CLEAN MATTE THEME) -----------------
+# ---------------------------------------------------------------------
+# 1. DASHBOARD VIEW (ONLY STOCK DATA + BIRD'S EYE VIEW)
+# ---------------------------------------------------------------------
+if selected_view in ["Dashboard", "📊 Dashboard"]:
     is_market_open = market.get("market_status") == "OPEN"
     market_badge_html = (
         '<span class="mm-pill pill-green" style="font-size:10px; padding:3px 8px; font-weight:800;">🔴 LIVE STREAMING (BST)</span>'
@@ -1741,17 +1751,19 @@ if selected_view in ["Active Stocks", "⚡ Active Stocks"]:
     with col_dh1:
         st.markdown(f"""
         <div style="display:flex; align-items:center; gap:12px;">
-            <h2 class='top-header-title' style='margin:0;'>Dashboard</h2>
+            <h2 class='top-header-title' style='margin:0;'>📊 DSE Market Dashboard</h2>
             {market_badge_html}
         </div>
+        <div style="font-size:12px; color:#64748b; margin-top:2px;">Real-time DSE Market Data, Indices, Top Movers, Share Price Matrix & Bird's Eye View.</div>
         """, unsafe_allow_html=True)
     with col_dh2:
         col_s_in, col_s_act = st.columns([2, 1.6])
         with col_s_in:
-            search_input = st.text_input("Search", placeholder="🔍 Search e.g. GP, BATBC, SQURPHARMA...", label_visibility="collapsed")
+            search_input = st.text_input("Search", placeholder="🔍 Search e.g. GP, BATBC, SQURPHARMA...", label_visibility="collapsed", key="dash_search_box")
             if search_input.strip() and search_input.upper().strip() != active_ticker:
                 st.session_state.active_ticker = search_input.upper().strip()
                 st.session_state.force_ticker_select = search_input.upper().strip()
+                st.session_state.selected_view = "Active Stocks"
                 st.rerun()
         with col_s_act:
             if user:
@@ -1763,17 +1775,16 @@ if selected_view in ["Active Stocks", "⚡ Active Stocks"]:
                     </div>
                 </div>
                 """)
-                if st.button("🚪 Logout", key="hdr_logout_btn", use_container_width=True):
+                if st.button("🚪 Logout", key="hdr_logout_btn_dash", use_container_width=True):
                     st.session_state.current_user = None
                     st.rerun()
             else:
-                if st.button("🔑 Sign In", key="hdr_signin_btn", use_container_width=True):
+                if st.button("🔑 Sign In", key="hdr_signin_btn_dash", use_container_width=True):
                     st.session_state.current_user = memory_store.get_user_profile("adnan@dse.com.bd")
                     st.rerun()
 
-    # ----------------- TOP TICKER RIBBON (5 CARDS EXACT TO REFERENCE) -----------------
+    # Top Ticker Ribbon (5 Cards)
     col_r1, col_r2, col_r3, col_r4, col_r5 = st.columns(5)
-
     with col_r1:
         render_html(f"""
         <div class="ribbon-item">
@@ -1782,7 +1793,6 @@ if selected_view in ["Active Stocks", "⚡ Active Stocks"]:
             {_fmt_ribbon_change(market['dsex_change'], market['dsex_change_pct'])}
         </div>
         """)
-
     with col_r2:
         render_html(f"""
         <div class="ribbon-item">
@@ -1791,7 +1801,6 @@ if selected_view in ["Active Stocks", "⚡ Active Stocks"]:
             {_fmt_ribbon_change(market['ds30_change'], market['ds30_change_pct'])}
         </div>
         """)
-
     with col_r3:
         render_html(f"""
         <div class="ribbon-item">
@@ -1800,7 +1809,6 @@ if selected_view in ["Active Stocks", "⚡ Active Stocks"]:
             {_fmt_ribbon_change(market['dses_change'], market['dses_change_pct'])}
         </div>
         """)
-
     with col_r4:
         render_html(f"""
         <div class="ribbon-item">
@@ -1809,7 +1817,6 @@ if selected_view in ["Active Stocks", "⚡ Active Stocks"]:
             <span class="ribbon-change text-green">↗ {market['total_trades']:,} Trades</span>
         </div>
         """)
-
     with col_r5:
         render_html(f"""
         <div class="ribbon-item">
@@ -1819,293 +1826,115 @@ if selected_view in ["Active Stocks", "⚡ Active Stocks"]:
         </div>
         """)
 
-    st.markdown("<div style='margin-top: 16px;'></div>", unsafe_allow_html=True)
+    st.markdown("<div style='margin-top: 14px;'></div>", unsafe_allow_html=True)
 
-    # ----------------- MAIN ROW 1: 3 CARDS -----------------
-    col_m1, col_m2, col_m3 = st.columns([1, 1.3, 1.2])
-
-    # CARD 1: STRENGTH METER (REAL-TIME MARKET BREADTH GAUGE)
-    with col_m1:
-        adv_count = market.get('issues_advanced', 175)
-        dec_count = market.get('issues_declined', 152)
-        unc_count = market.get('issues_unchanged', 64)
-        total_issues = max(1, adv_count + dec_count + unc_count)
-        market_breadth_pct = int(round((adv_count / total_issues) * 100))
-
-        fig_gauge = go.Figure(go.Indicator(
-            mode="gauge",
-            value=market_breadth_pct,
-            gauge={
-                'axis': {'range': [0, 100], 'tickwidth': 0, 'visible': False},
-                'bar': {'color': "#00e676" if market_breadth_pct >= 50 else "#ff5252", 'thickness': 0.26},
-                'bgcolor': "#242731",
-                'borderwidth': 0,
-                'steps': [
-                    {'range': [0, 100], 'color': '#242731'}
-                ]
-            }
-        ))
-        fig_gauge.update_layout(
-            height=130,
-            margin=dict(l=10, r=10, t=10, b=0),
-            paper_bgcolor='rgba(0,0,0,0)',
-            plot_bgcolor='rgba(0,0,0,0)'
-        )
-
-        render_html("""
-        <div class="mm-card">
-            <div class="mm-card-header">
-                <h4 class="mm-title">Market Breadth</h4>
-                <span style="font-size:10.5px; color:#00e676; font-weight:700;">🟢 LIVE DSE</span>
-            </div>
-        """)
-        
-        st.plotly_chart(fig_gauge, use_container_width=True, config={'displayModeBar': False})
-        
-        render_html(f"""
-            <div style="text-align:center; font-size:13px; color:#cbd5e1; font-weight:600; margin-top:-14px; margin-bottom:14px;">Market Advance Ratio: {market_breadth_pct}%</div>
-            <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:6px; text-align:center; border-top: 1px solid #242731; padding-top:10px;">
-                <div>
-                    <div style="font-size:13px; font-weight:700; color:#00e676; font-family:'JetBrains Mono';">{adv_count} ↗</div>
-                    <div style="font-size:11px; color:#00e676; font-family:'JetBrains Mono'; font-weight:600; margin-top:2px;">Advanced</div>
-                </div>
-                <div>
-                    <div style="font-size:13px; font-weight:700; color:#ff5252; font-family:'JetBrains Mono';">{dec_count} ↘</div>
-                    <div style="font-size:11px; color:#ff5252; font-family:'JetBrains Mono'; font-weight:600; margin-top:2px;">Declined</div>
-                </div>
-                <div>
-                    <div style="font-size:13px; font-weight:700; color:#cbd5e1; font-family:'JetBrains Mono';">{unc_count} ↔</div>
-                    <div style="font-size:11px; color:#94a3b8; font-family:'JetBrains Mono'; font-weight:600; margin-top:2px;">Unchanged</div>
-                </div>
-            </div>
-        </div>
-        """)
-
-    # CARD 2: STOCK EXCHANGE SPOTLIGHT (WITH BARCODE RANGE SPECTRUM)
-    with col_m2:
-        barcode_html = generate_barcode_spectrum_html()
-        day_range_str = profile.get("days_range") or f"{day_low:.2f} - {day_high:.2f}"
-        week52_range_str = profile.get("week_52_range") or f"{float(profile.get('week_52_low', ltp_val*0.9)):.2f} - {float(profile.get('week_52_high', ltp_val*1.1)):.2f}"
-        
-        render_html(f"""
-        <div class="mm-card">
-            <div class="mm-card-header">
-                <div>
-                    <h4 class="mm-title">Stock exchange: {active_ticker}</h4>
-                    <div style="font-size:11px; color:#64748b; margin-top:1px;">{profile.get('name', active_ticker)} • Cat {profile.get('category', 'A')}</div>
-                </div>
-                <div style="text-align:right;">
-                    <div class="ribbon-change {change_color}" style="font-size:13px; font-weight:700;">
-                        {change_sign}৳ {day_chg:.2f} ({change_sign}{change_pct}%)
-                    </div>
-                    <div style="font-size:10px; color:#64748b; text-transform:uppercase;">Day Movement</div>
-                </div>
-            </div>
-            
-            <div style="font-size:32px; font-weight:800; color:#ffffff; font-family:'JetBrains Mono', monospace; line-height:1.1; margin-bottom:12px;">
-                ৳ {ltp_val:,.2f}
-            </div>
-            
-            <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:8px; font-size:12px; margin-bottom:12px;">
-                <div>
-                    <div style="color:#ffffff; font-weight:700; font-family:'JetBrains Mono'; font-size:13px;">৳ {day_open:,.2f}</div>
-                    <div style="color:#64748b; font-size:11px;">Day open</div>
-                </div>
-                <div>
-                    <div style="color:#ffffff; font-weight:700; font-family:'JetBrains Mono'; font-size:13px;">৳ {day_high:,.2f}</div>
-                    <div style="color:#64748b; font-size:11px;">Day high</div>
-                </div>
-                <div>
-                    <div style="color:#ffffff; font-weight:700; font-family:'JetBrains Mono'; font-size:13px;">৳ {day_low:,.2f}</div>
-                    <div style="color:#64748b; font-size:11px;">Day low</div>
-                </div>
-            </div>
-            
-            <div style="margin-top:6px;">
-                <div style="display:flex; justify-content:space-between; font-size:11px; color:#64748b; margin-bottom:2px;">
-                    <span>52W Range: <strong style="color:#e2e8f0;">{week52_range_str}</strong></span>
-                    <span>Day Range: <strong style="color:#e2e8f0;">{day_range_str}</strong></span>
-                </div>
-                {barcode_html}
-            </div>
-            
-            <div style="display:flex; justify-content:space-between; margin-top:8px; font-size:11px; border-top:1px solid #242731; padding-top:8px;">
-                <div>
-                    <span style="color:#64748b;">Mkt Cap: </span>
-                    <span style="color:#00e676; font-weight:700;">৳ {float(profile.get('market_cap_mn') or (ltp_val * 886.4)):,.1f} Mn</span>
-                </div>
-                <div>
-                    <span style="color:#64748b;">P/E: </span>
-                    <span style="color:#00b0ff; font-weight:700;">{float(profile.get('p_e_ratio') or 12.5):.2f}x</span>
-                </div>
-            </div>
-        </div>
-        """)
-
-    # CARD 3: INDEX MINI SPARKLINE AREA CHART
-    with col_m3:
-        df_chart = fetch_dse_historical_ohlcv(active_ticker, days=30)
-        
-        fig_spark = go.Figure()
-        fig_spark.add_trace(go.Scatter(
-            x=df_chart['date'],
-            y=df_chart['close'],
-            mode='lines',
-            line=dict(color='#00e676', width=2),
-            fill='tozeroy',
-            fillcolor='rgba(0, 230, 118, 0.08)',
-            hoverinfo='y'
-        ))
-        fig_spark.update_layout(
-            height=130,
-            margin=dict(l=0, r=0, t=10, b=0),
-            xaxis=dict(visible=False),
-            yaxis=dict(visible=False),
-            paper_bgcolor='rgba(0,0,0,0)',
-            plot_bgcolor='rgba(0,0,0,0)'
-        )
-        
-        render_html(f"""
-        <div class="mm-card">
-            <div class="mm-card-header">
-                <div style="display:flex; gap:6px;">
-                    <span class="mm-pill pill-green">{active_ticker}</span>
-                    <span class="mm-pill" style="background:#242731; color:#00e676; font-family:'JetBrains Mono';">৳ {ltp_val:.2f}</span>
-                </div>
-                <span style="font-size:12px; font-weight:700; color:{'#00e676' if day_chg >= 0 else '#ff5252'}; font-family:'JetBrains Mono';">{change_sign}{day_chg_pct:.2f}%</span>
-            </div>
-        """)
-        
-        st.plotly_chart(fig_spark, use_container_width=True, config={'displayModeBar': False})
-        
-        render_html(f"""
-            <div style="display:flex; justify-content:space-between; font-size:12px; border-top:1px solid #242731; padding-top:10px; margin-top:-8px;">
-                <div>
-                    <div style="font-size:13px; font-weight:700; color:#f8fafc; font-family:'JetBrains Mono';">৳ {market['total_turnover_bdt_crore']:,.1f} Cr</div>
-                    <div style="font-size:10px; color:#64748b;">Total turnover</div>
-                </div>
-                <div style="text-align:right;">
-                    <div style="font-size:13px; font-weight:700; color:#f8fafc; font-family:'JetBrains Mono';">{market['total_volume_mn']:,.1f} M</div>
-                    <div style="font-size:10px; color:#64748b;">Total volume</div>
-                </div>
-            </div>
-        </div>
-        """)
-
-    # ----------------- MAIN ROW 2: REAL-TIME SECTOR PERFORMANCE & LIVE TOP VALUE LIST -----------------
-    col_sec1, col_sec2 = st.columns([1, 1.45])
-
-    # CARD 4: SECTOR STRENGTH METER (CALCULATED FROM 100% REAL LIVE DSE STOCKS)
-    with col_sec1:
-        live_sectors = fetch_dse_live_sector_performance()
-        rows_html = "".join([
-            f'<div class="sector-row"><span class="sector-name">{sec["name"]}</span><div class="sector-bar-bg"><div class="sector-bar-fill" style="width: {sec["strength_bar_pct"]}%;"></div></div><span class="sector-val" style="color:{"#00e676" if sec["avg_change_pct"]>=0 else "#ff5252"}; font-weight:700; font-family:\'JetBrains Mono\';">{sec["display_val"]}</span></div>'
-            for sec in live_sectors[:8]
-        ])
-        
-        render_html(f"""
-        <div class="mm-card">
-            <div class="mm-card-header">
-                <h4 class="mm-title">⚡ Live Sector Movement</h4>
-                <span style="font-size:10.5px; color:#00e676; font-weight:700;">🟢 LIVE DSE</span>
-            </div>
-            {rows_html}
-        </div>
-        """)
-
-    # CARD 5: TOP VALUE & LIVE MOVERS LIST (CONNECTED TO REAL LIVE DATA)
-    with col_sec2:
-        top_movers_feed = fetch_dse_top_movers(limit=7)
-        gainers_feed = top_movers_feed.get("gainers", [])
-        
-        table_rows = []
-        for stock in gainers_feed:
-            s_sym = stock.get("symbol", "")
-            s_ltp = stock.get("ltp", 0.0)
-            s_chg = stock.get("change", 0.0)
-            s_pct = stock.get("change_pct", 0.0)
-            s_col = "#00e676" if s_pct >= 0 else "#ff5252"
-            s_sign = "+" if s_pct >= 0 else ""
-            table_rows.append(
-                f'<tr>'
-                f'<td style="font-weight:700; color:#f8fafc;">{s_sym}</td>'
-                f'<td style="font-family:\'JetBrains Mono\'; color:#ffffff;">৳ {s_ltp:.2f}</td>'
-                f'<td style="font-family:\'JetBrains Mono\'; color:{s_col}; font-weight:700;">{s_sign}{s_pct:.2f}%</td>'
-                f'<td style="font-family:\'JetBrains Mono\'; color:#94a3b8;">{s_sign}৳ {s_chg:.2f}</td>'
-                f'<td style="font-family:\'JetBrains Mono\'; font-size:11px;"><span class="mm-pill pill-green">LIVE DSE</span></td>'
-                f'</tr>'
-            )
-        
-        table_rows_html = "".join(table_rows) if table_rows else "<tr><td colspan='5' style='text-align:center;'>Loading live data...</td></tr>"
-        
-        render_html(f"""
-        <div class="mm-card">
-            <div class="mm-card-header">
-                <h4 class="mm-title">🔥 Live Top Movers (100% Real-Time)</h4>
-                <span style="font-size:10.5px; color:#00e676; font-weight:700;">🟢 LIVE STREAM</span>
-            </div>
-            <table class="mm-table">
-                <thead>
-                    <tr>
-                        <th>INSTRUMENT</th>
-                        <th>LTP</th>
-                        <th>CHANGE %</th>
-                        <th>POINTS</th>
-                        <th>FEED SOURCE</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {table_rows_html}
-                </tbody>
-            </table>
-        </div>
-        """)
-
-    st.markdown("<div style='margin-top: 10px;'></div>", unsafe_allow_html=True)
-
-    # ----------------- CIO VERDICT SPOTLIGHT BANNER -----------------
-    render_html(f"""
-    <div class="mm-card" style="border-left: 4px solid #00e676;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-            <div>
-                <span class="mm-pill {badge_class}" style="font-size:12px; font-weight:800; text-transform:uppercase;">
-                    🎯 CIO VERDICT: {action}
-                </span>
-                <span style="color:#94a3b8; font-size:14px; margin-left:10px;">Confidence: <strong style="color:#ffffff;">{confidence}%</strong></span>
-            </div>
-            <div style="font-size:12px; color:#64748b;">
-                Stop-Loss: <strong style="color:#ff5252;">৳ {risk.get('stop_loss_price', 0.0)}</strong> | Target 1: <strong style="color:#00e676;">৳ {risk.get('target_price_1', 0.0)}</strong>
-            </div>
-        </div>
-        <div style="margin-top:10px; font-size:14px; color:#f1f5f9; line-height:1.5;">
-            <strong>Thesis (EN):</strong> {decision.get('summary_en', 'Multi-agent analysis generated.')}
-        </div>
-        <div style="margin-top:4px; font-size:13px; color:#00e676;">
-            <strong>সিদ্ধান্ত (বাংলা):</strong> {decision.get('summary_bn', 'বিশ্লেষণ সম্পন্ন হয়েছে।')}
-        </div>
-    </div>
-    """)
-
-    # ----------------- MULTI-AGENT & DISCUSSION TABS (AMARSTOCK PATTERN) -----------------
-    tab_movers, tab_birds_eye, tab_chat, tab_overview, tab_chart, tab_debate, tab_agents, tab_pipeline, tab_hitl, tab_memory = st.tabs([
-        "🔥 LATEST SHARE PRICE",
-        "🦅 BIRD'S EYE VIEW",
-        "💬 AI DISCUSSION CHAT",
-        "📊 EXECUTIVE ANALYSIS",
-        "📈 INTERACTIVE CHART",
-        "⚔️ BULL VS. BEAR ARENA",
-        "👥 MULTI-AGENT MATRIX",
-        "🔄 AGENT PIPELINE TRACE",
-        "🛑 HITL EXECUTION GATE",
-        "🧠 MEMORY STORE"
+    # Sub-tabs inside Dashboard: 1. Stock Data & Market Overview, 2. Bird's Eye View
+    tab_dash_stock_data, tab_dash_birds_eye = st.tabs([
+        "📊 Stock Data & Market Overview",
+        "🦅 Bird's Eye View (Sector Treemap)"
     ])
 
-    # TAB 0: LIVE SHARE PRICE MATRIX (EXACT AMARSTOCK UI)
-    with tab_movers:
+    with tab_dash_stock_data:
+        # Market Breadth Gauge & Sector Performance Row
+        col_m1, col_m2, col_m3 = st.columns([1, 1.3, 1.2])
+        with col_m1:
+            adv_count = market.get('issues_advanced', 175)
+            dec_count = market.get('issues_declined', 152)
+            unc_count = market.get('issues_unchanged', 64)
+            total_issues = max(1, adv_count + dec_count + unc_count)
+            market_breadth_pct = int(round((adv_count / total_issues) * 100))
+
+            fig_gauge = go.Figure(go.Indicator(
+                mode="gauge",
+                value=market_breadth_pct,
+                gauge={
+                    'axis': {'range': [0, 100], 'tickwidth': 0, 'visible': False},
+                    'bar': {'color': "#00e676" if market_breadth_pct >= 50 else "#ff5252", 'thickness': 0.26},
+                    'bgcolor': "#242731",
+                    'borderwidth': 0,
+                    'steps': [{'range': [0, 100], 'color': '#242731'}]
+                }
+            ))
+            fig_gauge.update_layout(height=125, margin=dict(l=10, r=10, t=10, b=0), paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)')
+
+            render_html("""
+            <div class="mm-card">
+                <div class="mm-card-header">
+                    <h4 class="mm-title">Market Breadth</h4>
+                    <span style="font-size:10.5px; color:#00e676; font-weight:700;">🟢 LIVE DSE</span>
+                </div>
+            """)
+            st.plotly_chart(fig_gauge, use_container_width=True, config={'displayModeBar': False})
+            render_html(f"""
+                <div style="text-align:center; font-size:12px; color:#cbd5e1; font-weight:600; margin-top:-14px; margin-bottom:10px;">Market Advance Ratio: {market_breadth_pct}%</div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:6px; text-align:center; border-top: 1px solid #242731; padding-top:8px;">
+                    <div>
+                        <div style="font-size:13px; font-weight:700; color:#00e676; font-family:'JetBrains Mono';">{adv_count} ↗</div>
+                        <div style="font-size:10.5px; color:#00e676; font-family:'JetBrains Mono'; font-weight:600;">Advanced</div>
+                    </div>
+                    <div>
+                        <div style="font-size:13px; font-weight:700; color:#ff5252; font-family:'JetBrains Mono';">{dec_count} ↘</div>
+                        <div style="font-size:10.5px; color:#ff5252; font-family:'JetBrains Mono'; font-weight:600;">Declined</div>
+                    </div>
+                    <div>
+                        <div style="font-size:13px; font-weight:700; color:#94a3b8; font-family:'JetBrains Mono';">{unc_count} =</div>
+                        <div style="font-size:10.5px; color:#94a3b8; font-family:'JetBrains Mono'; font-weight:600;">Unchanged</div>
+                    </div>
+                </div>
+            </div>
+            """)
+
+        with col_m2:
+            live_sectors = fetch_dse_live_sector_performance()
+            rows_html = "".join([
+                f'<div class="sector-row"><span class="sector-name">{sec["name"]}</span><div class="sector-bar-bg"><div class="sector-bar-fill" style="width: {sec["strength_bar_pct"]}%;"></div></div><span class="sector-val" style="color:{"#00e676" if sec["avg_change_pct"]>=0 else "#ff5252"}; font-weight:700; font-family:\'JetBrains Mono\';">{sec["display_val"]}</span></div>'
+                for sec in live_sectors[:5]
+            ])
+            render_html(f"""
+            <div class="mm-card">
+                <div class="mm-card-header">
+                    <h4 class="mm-title">⚡ Sector Momentum</h4>
+                    <span style="font-size:10.5px; color:#00e676; font-weight:700;">🟢 LIVE DSE</span>
+                </div>
+                {rows_html}
+            </div>
+            """)
+
+        with col_m3:
+            top_movers_feed = fetch_dse_top_movers(limit=5)
+            gainers_feed = top_movers_feed.get("gainers", [])
+            t_rows = []
+            for stock in gainers_feed:
+                s_sym = stock.get("symbol", "")
+                s_ltp = stock.get("ltp", 0.0)
+                s_pct = stock.get("change_pct", 0.0)
+                s_col = "#00e676" if s_pct >= 0 else "#ff5252"
+                t_rows.append(
+                    f'<tr>'
+                    f'<td style="font-weight:700; color:#f8fafc;">{s_sym}</td>'
+                    f'<td style="font-family:\'JetBrains Mono\'; color:#ffffff;">৳ {s_ltp:.2f}</td>'
+                    f'<td style="font-family:\'JetBrains Mono\'; color:{s_col}; font-weight:700;">+{s_pct:.2f}%</td>'
+                    f'</tr>'
+                )
+            t_html = "".join(t_rows) if t_rows else "<tr><td colspan='3'>Loading live data...</td></tr>"
+            render_html(f"""
+            <div class="mm-card">
+                <div class="mm-card-header">
+                    <h4 class="mm-title">🔥 Top Gainers</h4>
+                    <span style="font-size:10.5px; color:#00e676; font-weight:700;">🟢 LIVE</span>
+                </div>
+                <table class="mm-table">
+                    <thead><tr><th>CODE</th><th>LTP</th><th>CHANGE</th></tr></thead>
+                    <tbody>{t_html}</tbody>
+                </table>
+            </div>
+            """)
+
+        # Unified Live Share Price Matrix (AmarStock Pattern)
+        st.markdown("### 📋 Unified DSE Live Share Price Matrix")
         if "dse_matrix_filter" not in st.session_state:
             st.session_state.dse_matrix_filter = "All"
-            
-        # Top Header & Single Filter Pill Toolbar (Exact to AmarStock Screenshot)
+
         pill_options = [
             ("All", "All"),
             ("Gainers", "Gainers"),
@@ -2116,34 +1945,29 @@ if selected_view in ["Active Stocks", "⚡ Active Stocks"]:
             ("Value (MN)", "Most Active"),
             ("Volume", "High Volume")
         ]
-        
+
         c_pill_row, c_srch = st.columns([3.2, 1.3])
-        
         with c_pill_row:
             p_cols = st.columns(len(pill_options))
             for i, (pill_lbl, pill_val) in enumerate(pill_options):
                 is_active = (st.session_state.dse_matrix_filter == pill_val)
                 btn_type = "primary" if is_active else "secondary"
                 with p_cols[i]:
-                    if st.button(pill_lbl, key=f"matrix_pill_{pill_val}", type=btn_type, use_container_width=True):
+                    if st.button(pill_lbl, key=f"dash_matrix_pill_{pill_val}", type=btn_type, use_container_width=True):
                         st.session_state.dse_matrix_filter = pill_val
                         st.rerun()
-                        
         with c_srch:
-            matrix_search = st.text_input("🔍 Search instrument", placeholder="Search code...", label_visibility="collapsed", key="dse_matrix_search_input")
-            
-        # Fetch filtered data
+            matrix_search = st.text_input("🔍 Search instrument", placeholder="Search code...", label_visibility="collapsed", key="dash_matrix_search_input")
+
         matrix_rows = fetch_dse_live_share_price_matrix(
             filter_mode=st.session_state.dse_matrix_filter,
             search_query=matrix_search
         )
-        
-        # Live Stats & Breadth Strip
         total_shown = len(matrix_rows)
         gainers_cnt = sum(1 for r in matrix_rows if r["pct"] > 0)
         losers_cnt = sum(1 for r in matrix_rows if r["pct"] < 0)
         flat_cnt = total_shown - gainers_cnt - losers_cnt
-        
+
         render_html(f"""
         <div style="display:flex; justify-content:space-between; align-items:center; margin: 4px 0 10px 0; font-size:12px; color:#94a3b8;">
             <div>
@@ -2157,9 +1981,8 @@ if selected_view in ["Active Stocks", "⚡ Active Stocks"]:
             </div>
         </div>
         """)
-        
+
         if matrix_rows:
-            # Create DataFrame matching AmarStock Screenshot columns
             df_matrix = pd.DataFrame(matrix_rows)
             df_matrix.rename(columns={
                 "trading_code": "TRADING CODE",
@@ -2177,8 +2000,7 @@ if selected_view in ["Active Stocks", "⚡ Active Stocks"]:
                 "cat": "CAT",
                 "audited_pe": "AUDITED PE"
             }, inplace=True)
-            
-            # Format columns
+
             st.dataframe(
                 df_matrix,
                 use_container_width=True,
@@ -2200,35 +2022,635 @@ if selected_view in ["Active Stocks", "⚡ Active Stocks"]:
                     "AUDITED PE": st.column_config.NumberColumn("AUDITED PE", format="%.2f")
                 }
             )
-            
-            # 1-Click Instrument Load to AI Committee & Technical Charting
+
             col_act1, col_act2 = st.columns([1.5, 3.5])
             with col_act1:
                 sel_ticker_code = st.selectbox(
-                    "⚡ 1-Click Load into AI Committee & Chart:",
+                    "⚡ 1-Click Load into Active Stocks Deep Dive:",
                     options=[r["trading_code"] for r in matrix_rows],
                     index=0 if active_ticker not in [r["trading_code"] for r in matrix_rows] else [r["trading_code"] for r in matrix_rows].index(active_ticker),
-                    key="dse_matrix_select_code"
+                    key="dash_matrix_select_code"
                 )
             with col_act2:
                 st.write("")
                 st.write("")
-                if st.button(f"🎯 Analyze {sel_ticker_code} with AI Committee", type="primary", key="dse_matrix_load_btn"):
+                if st.button(f"🎯 Analyze {sel_ticker_code} in Active Stocks", type="primary", key="dash_matrix_load_btn"):
                     st.session_state.active_ticker = sel_ticker_code
                     st.session_state.force_ticker_select = sel_ticker_code
-                    st.success(f"Loaded {sel_ticker_code} into AI Investment Committee!")
+                    st.session_state.selected_view = "Active Stocks"
                     st.rerun()
-        else:
-            st.warning("No instruments match the selected filter or search query.")
 
-    # TAB 1: BIRD'S EYE VIEW (MARKET HEATMAP TREEMAP)
-    with tab_birds_eye:
+    with tab_dash_birds_eye:
         render_birds_eye_view(active_ticker=active_ticker, full_page=False)
 
-    # TAB 1: AI DISCUSSION CHATBOT
-    with tab_chat:
+
+# ---------------------------------------------------------------------
+# 2. ACTIVE STOCKS VIEW (DEEP DIVE STOCK ANALYSIS & CALCULATORS)
+# ---------------------------------------------------------------------
+elif selected_view in ["Active Stocks", "⚡ Active Stocks"]:
+    render_html(f"""
+    <div style="margin-bottom: 20px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div>
+                <h2 style='margin:0; font-family:"Outfit", sans-serif; font-size:25px; font-weight:800; color:#f8fafc; letter-spacing:-0.5px;'>
+                    ⚡ Active Stock Deep Dive: <span style="color:#00e676;">{active_ticker}</span>
+                </h2>
+                <div style="font-size:12.5px; color:#94a3b8; margin-top:2px;">
+                    {profile.get('name', active_ticker)} • Category {profile.get('category', 'A')} • Sector: {profile.get('sector', 'DSE')}
+                </div>
+            </div>
+            <span class="live-beacon">
+                <span class="beacon-dot"></span>
+                <span>STOCK RADAR ACTIVE</span>
+            </span>
+        </div>
+    </div>
+    """)
+
+    # Stock Profile Hero Card
+    col_p1, col_p2, col_p3 = st.columns([1.2, 1.2, 1.4])
+    with col_p1:
+        render_html(f"""
+        <div class="mm-card" style="border-left: 4px solid #00e676;">
+            <div style="font-size:11px; color:#64748b; font-weight:700; text-transform:uppercase;">Live Last Trading Price (LTP)</div>
+            <div style="font-size:26px; font-weight:900; color:#ffffff; font-family:'JetBrains Mono'; margin-top:2px;">
+                ৳ {ltp_val:.2f}
+            </div>
+            <div style="margin-top:4px;">
+                <span class="ribbon-change {change_color}" style="font-size:12px; font-weight:800;">
+                    {change_sign}{day_chg:.2f} ({change_sign}{change_pct:.2f}%) Today
+                </span>
+            </div>
+            <div style="font-size:11px; color:#94a3b8; margin-top:6px;">Floor Price: ৳ {risk.get('floor_price', 0.0):.2f} (Buffer: +{risk.get('floor_distance_pct', 5.0):.1f}%)</div>
+        </div>
+        """)
+
+    with col_p2:
+        render_html(f"""
+        <div class="mm-card">
+            <div style="font-size:11px; color:#64748b; font-weight:700; text-transform:uppercase;">Fundamental Solvency</div>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px; margin-top:6px; font-size:12px;">
+                <div>EPS (Annual): <strong style="color:#ffffff;">৳ {fund.get('eps_annual', profile.get('eps_annual', 'N/A'))}</strong></div>
+                <div>P/E Ratio: <strong style="color:#ffffff;">{fund.get('p_e_ratio', profile.get('p_e_ratio', 'N/A'))}x</strong></div>
+                <div>NAVPS: <strong style="color:#ffffff;">৳ {fund.get('nav_per_share', profile.get('nav_per_share', 'N/A'))}</strong></div>
+                <div>Sponsor: <strong style="color:#00e676;">{profile.get('sponsor_director_pct', 44.15)}%</strong></div>
+            </div>
+            <div style="margin-top:6px; font-size:11px; color:{'#00e676' if not fund.get('is_paper_profit_warning') else '#ff5252'}; font-weight:700;">
+                {'✅ Clean Cash Flow Conversion' if not fund.get('is_paper_profit_warning') else '⚠️ Paper Profit Warning'}
+            </div>
+        </div>
+        """)
+
+    with col_p3:
+        render_html(f"""
+        <div class="mm-card">
+            <div style="font-size:11px; color:#64748b; font-weight:700; text-transform:uppercase;">52-Week Moving Spectrum</div>
+            <div style="display:flex; justify-content:space-between; font-size:11px; color:#94a3b8; margin-top:4px;">
+                <span>Low: ৳ {day_low:.1f}</span>
+                <span>High: ৳ {day_high:.1f}</span>
+            </div>
+            <div style="margin-top:6px;">{generate_barcode_spectrum_html()}</div>
+            <div style="font-size:11px; color:#64748b; margin-top:4px;">Authorized Cap: ৳ {profile.get('authorized_capital_mn', 10000):,.0f}M | Paid-Up: ৳ {profile.get('paid_up_capital_mn', 8864):,.0f}M</div>
+        </div>
+        """)
+
+    st.markdown("<div style='margin-top: 14px;'></div>", unsafe_allow_html=True)
+
+    # Active Stock Interactive Sub-Tabs
+    tab_ast_chart, tab_ast_fund, tab_ast_div, tab_ast_calc = st.tabs([
+        "📈 Interactive Candlestick Chart",
+        "📑 Fundamental Solvency Audit",
+        "💎 Dividend Insights & Screener",
+        "🧮 Valuation & Risk Calculators"
+    ])
+
+    with tab_ast_chart:
+        df_candlestick = fetch_dse_historical_ohlcv(active_ticker, days=90)
+        fig_candle = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.06, row_heights=[0.75, 0.25])
+        
+        fig_candle.add_trace(go.Candlestick(
+            x=df_candlestick['date'],
+            open=df_candlestick['open'],
+            high=df_candlestick['high'],
+            low=df_candlestick['low'],
+            close=df_candlestick['close'],
+            name="OHLC Price"
+        ), row=1, col=1)
+        
+        ema20 = df_candlestick['close'].ewm(span=20, adjust=False).mean()
+        ema50 = df_candlestick['close'].ewm(span=50, adjust=False).mean()
+        fig_candle.add_trace(go.Scatter(x=df_candlestick['date'], y=ema20, line=dict(color='#00e676', width=1.5), name='20 EMA'), row=1, col=1)
+        fig_candle.add_trace(go.Scatter(x=df_candlestick['date'], y=ema50, line=dict(color='#ffb74d', width=1.5), name='50 EMA'), row=1, col=1)
+        
+        fl_price = float(profile.get("floor_price") or (df_candlestick['close'].iloc[-1] * 0.95))
+        fig_candle.add_hline(y=fl_price, line_dash="dash", line_color="#ff5252", annotation_text="DSE Floor Price", row=1, col=1)
+        
+        v_colors = ['#00e676' if row['close'] >= row['open'] else '#ff5252' for _, row in df_candlestick.iterrows()]
+        fig_candle.add_trace(go.Bar(x=df_candlestick['date'], y=df_candlestick['volume'], marker_color=v_colors, name="Volume"), row=2, col=1)
+        
+        fig_candle.update_layout(
+            title=f"{active_ticker} 90-Day DSE Candlestick Chart (EMAs & Floor Level)",
+            template="plotly_dark",
+            height=500,
+            margin=dict(l=20, r=20, t=40, b=20),
+            paper_bgcolor='#151820',
+            plot_bgcolor='#151820'
+        )
+        fig_candle.update_xaxes(rangeslider_visible=False)
+        st.plotly_chart(fig_candle, use_container_width=True)
+
+    with tab_ast_fund:
+        col_fa, col_fb, col_fc = st.columns(3)
+        col_fa.metric("Annual EPS", f"৳ {fund.get('eps_annual', 'N/A')}", f"P/E: {fund.get('p_e_ratio', 'N/A')}x")
+        col_fb.metric("NOCFPS (Cash Flow)", f"৳ {fund.get('nocfps', 'N/A')}", f"Cash/EPS: {fund.get('cash_flow_to_eps_ratio', 'N/A')}")
+        col_fc.metric("NAV Per Share", f"৳ {fund.get('nav_per_share', 'N/A')}", f"P/NAV: {fund.get('p_nav_ratio', 'N/A')}x")
+        if fund.get("is_paper_profit_warning"):
+            st.error("⚠️ Paper Profit Warning: Operating Cash Flow lags reported EPS!")
+        else:
+            st.success("✅ Clean Cash Flow Conversion: Profits backed by actual operating cash.")
+
+    with tab_ast_div:
+        col_d1, col_d2, col_d3, col_d4 = st.columns(4)
+        with col_d1:
+            st.metric("Dividend Yield", f"{profile.get('dividend_yield_pct', 5.74):.2f}%", "Cash Dividend")
+        with col_d2:
+            st.metric("Category Status", f"Category {profile.get('category', 'A')}", "T+2 Settlement")
+        with col_d3:
+            st.metric("Sponsor Holding", f"{profile.get('sponsor_director_pct', 44.15)}%", "BSEC ≥ 30% Compliant")
+        with col_d4:
+            st.metric("P/E Ratio", f"{profile.get('p_e_ratio', 7.47)}x", "Undervalued Multiples")
+
+        st.markdown("### 📊 Comprehensive DSE Dividend & Valuation Matrix")
+        div_records = []
+        for sym, comp in DSE_COMPANIES_DATABASE.items():
+            div_yield = comp.get("dividend_yield_pct", 0.0)
+            eps = comp.get("eps_annual", 0.0)
+            ltp_c = comp.get("base_ltp", 0.0)
+            pe_c = comp.get("p_e_ratio", 0.0)
+            nav_c = comp.get("nav_per_share", 0.0)
+            sec_c = comp.get("sector", "Other")
+            grade = "🌟 Institutional Grade A+" if (div_yield >= 4.5 and pe_c <= 15) else ("✅ Stable Grade A" if div_yield >= 3.0 else "ℹ️ Moderate Grade B")
+            div_records.append({
+                "Ticker": sym,
+                "Company Name": comp.get("name", sym),
+                "Sector": sec_c,
+                "LTP (BDT)": f"৳ {ltp_c:.2f}",
+                "EPS (BDT)": f"৳ {eps:.2f}",
+                "NAVPS": f"৳ {nav_c:.2f}",
+                "Div Yield (%)": f"{div_yield:.2f}%",
+                "P/E Ratio": f"{pe_c:.1f}x",
+                "Rating": grade
+            })
+        df_div = pd.DataFrame(div_records)
+        st.dataframe(df_div, use_container_width=True, hide_index=True)
+
+    with tab_ast_calc:
+        st.markdown("### 🧮 Interactive FinTech Valuation & Risk Calculators")
+        tab_calc1, tab_calc2, tab_calc3 = st.tabs([
+            "🧮 Corporate Action Ex-Price Realignment",
+            "⚖️ Howla & Break-Even Commission Calculator",
+            "🛡️ Category Downgrade & NAV Risk Screener"
+        ])
+        with tab_calc1:
+            render_ex_price_interactive_card({"symbol": active_ticker, "cum_price": ltp_val}, key_prefix="ast_calc_ex")
+        with tab_calc2:
+            render_break_even_interactive_card({"symbol": active_ticker, "buy_price": ltp_val}, key_prefix="ast_calc_be")
+        with tab_calc3:
+            render_category_nav_interactive_card({"symbol": active_ticker, "ltp": ltp_val, "category": profile.get("category", "A"), "nav_per_share": profile.get("nav_per_share", 150.0), "eps_annual": profile.get("eps_annual", 20.0)}, key_prefix="ast_calc_cat")
+
+
+# ---------------------------------------------------------------------
+# 3. AGENTS VIEW (12-AGENT WORKFORCE + ALL MINI-SECTIONS + CHATBOT)
+# ---------------------------------------------------------------------
+elif selected_view in ["Agents", "🤖 Agents", "12 AI Agents", "Multi-Agent Matrix"]:
+    render_html(f"""
+    <div style="margin-bottom: 16px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div>
+                <h2 style='margin:0; font-family:"Outfit", sans-serif; font-size:25px; font-weight:800; color:#f8fafc; letter-spacing:-0.5px;'>
+                    🤖 12-Agent Autonomous AI Workforce & Committee Command Desk
+                </h2>
+                <div style="font-size:12.5px; color:#94a3b8; margin-top:2px;">
+                    Active Focus: <strong style="color:#00e676;">{active_ticker}</strong> ({profile.get('name', active_ticker)}) • 12 Specialist Agents in LangGraph StateGraph Architecture.
+                </div>
+            </div>
+            <span class="live-beacon">
+                <span class="beacon-dot"></span>
+                <span>12 AGENTS SYNCHRONIZED</span>
+            </span>
+        </div>
+    </div>
+    """)
+
+    # ----------------- RUN MULTIPLE AGENT ANALYSIS TRIGGER BAR -----------------
+    all_avail_tickers = fetch_dse_ticker_list()
+    if not all_avail_tickers:
+        all_avail_tickers = list(DSE_COMPANIES_DATABASE.keys())
+    if active_ticker not in all_avail_tickers:
+        all_avail_tickers = [active_ticker] + all_avail_tickers
+
+    with st.container():
+        render_html("""
+        <div style="background: linear-gradient(90deg, rgba(16, 24, 39, 0.95) 0%, rgba(30, 41, 59, 0.85) 100%); padding: 12px 18px; border-radius: 10px; border: 1px solid #334155; margin-bottom: 14px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <div style="font-size:13.5px; font-weight:700; color:#f8fafc; display:flex; align-items:center; gap:8px;">
+                    <span style="font-size:16px;">🚀</span> <span>Run Multiple Agent Analysis (12-Agent Committee)</span>
+                </div>
+                <div style="font-size:11.5px; color:#94a3b8;">
+                    Executes LangGraph Multi-Agent Graph: Macro, Fundamental, Quant, Forensics, Debate & CIO
+                </div>
+            </div>
+        </div>
+        """)
+
+        col_ag_sel, col_ag_mode, col_ag_btn = st.columns([1.5, 1.8, 1.7])
+        with col_ag_sel:
+            chosen_agent_ticker = st.selectbox(
+                "Select Instrument to Analyze:",
+                options=all_avail_tickers,
+                index=all_avail_tickers.index(active_ticker) if active_ticker in all_avail_tickers else 0,
+                key="agent_desk_target_ticker"
+            )
+        with col_ag_mode:
+            chosen_depth_mode = st.selectbox(
+                "Analysis Pipeline Mode:",
+                options=[
+                    "⚡ Full 12-Agent Autonomous Scan",
+                    "🛡️ Solvency & Floor Trap Focus",
+                    "⚔️ Bull/Bear Adversarial Debate Focus",
+                    "🇧🇩 Bangla Sentiment & Rumor Forensic"
+                ],
+                index=0,
+                key="agent_desk_depth_mode"
+            )
+        with col_ag_btn:
+            st.write("")
+            st.write("")
+            run_multi_agent_clicked = st.button(
+                f"🚀 Run Analysis for {chosen_agent_ticker}",
+                type="primary",
+                key="agent_desk_run_multi_btn",
+                use_container_width=True
+            )
+
+        if run_multi_agent_clicked or (chosen_agent_ticker != active_ticker):
+            progress_bar = st.progress(0, text=f"Initializing 12-Agent LangGraph Pipeline on {chosen_agent_ticker}...")
+            step_descriptions = [
+                (8, f"📊 Step 1/12: Ingesting Real-Time Prices & 90-Day OHLCV Candles for {chosen_agent_ticker}..."),
+                (16, f"📊 Step 2/12: Computing DSEX Index Momentum & Market Breadth..."),
+                (25, f"🏦 Step 3/12: Evaluating Bangladesh CPI Inflation (9.85%), Repo (10.0%) & FX Reserves..."),
+                (35, f"📑 Step 4/12: Auditing Quarterly EPS, NAV & NOCFPS Operating Cash Flow Conversion..."),
+                (45, f"📈 Step 5/12: Calculating RSI Momentum, MACD Oscillator & EMA Ribbons..."),
+                (55, f"🇧🇩 Step 6/12: Scanning Financial Media Headlines & Retail Rumor Hype..."),
+                (65, f"🕵️ Step 7/12: Auditing BSEC 30% Sponsor Holdings & Low-Float Accumulation Traps..."),
+                (75, f"⚔️ Step 8/12: Pitching Growth Catalysts against Downside Risks in Adversarial Arena..."),
+                (83, f"🛡️ Step 9/12: Enforcing DSE Margin Loan Limits & Dynamic Stop-Loss Levels..."),
+                (90, f"🎯 Step 10/12: Supervisor CIO Synthesizing Multi-Factor Equation & Bilingual Verdict..."),
+                (95, f"⚡ Step 11/12: Simulating Trade Execution with 0.40% DSE Friction & CAGR Metrics..."),
+                (100, f"🧠 Step 12/12: Persisting Post-Mortem Analytics in SQLite Relational Memory Store...")
+            ]
+            import time
+            for pct, text in step_descriptions:
+                time.sleep(0.06)
+                progress_bar.progress(pct, text=text)
+
+            # Execute actual multi-agent analysis
+            fresh_state = run_dse_analysis(chosen_agent_ticker, human_approved=auto_approve)
+            st.session_state.agent_state = fresh_state
+            st.session_state.active_ticker = chosen_agent_ticker
+            st.session_state.force_ticker_select = chosen_agent_ticker
+
+            if user:
+                f_dec = fresh_state.get("supervisor_decision") or {}
+                f_risk = fresh_state.get("risk_assessment") or {}
+                memory_store.log_user_activity(
+                    user_email=user["email"],
+                    action_type="Multi-Agent Analysis",
+                    target_ticker=chosen_agent_ticker,
+                    action_title=f"Multi-Agent Evaluation of {chosen_agent_ticker}",
+                    details=f"LangGraph 12-agent pipeline ({chosen_depth_mode}) completed. Verdict: {f_dec.get('action', 'HOLD')}",
+                    result_verdict=f"{f_dec.get('action', 'HOLD')} ({f_dec.get('confidence_score', 75)}%)",
+                    capital_allocated=float(f_risk.get('recommended_capital_bdt') or 0.0),
+                    status="COMPLETED"
+                )
+
+            st.success(f"✅ 12-Agent Multi-Agent Analysis Completed for {chosen_agent_ticker}!")
+            st.rerun()
+
+    # Supervisor CIO Multi-Factor Scoring Banner
+    render_html(f"""
+    <div class="mm-card" style="border-left: 5px solid #00e676; background: linear-gradient(135deg, rgba(0, 230, 118, 0.05) 0%, rgba(26, 28, 34, 0.95) 100%); margin-bottom: 20px; padding: 18px 22px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+            <div style="display:flex; align-items:center; gap:12px;">
+                <span class="mm-pill {badge_class}" style="font-size:13px; font-weight:800; text-transform:uppercase; padding:6px 14px; letter-spacing:0.4px;">
+                    🎯 CIO SYNTHESIS: {action}
+                </span>
+                <span style="color:#94a3b8; font-size:14px;">Confidence: <strong style="color:#ffffff; font-size:16px;">{confidence:.1f}%</strong></span>
+            </div>
+            <div style="font-size:13px; color:#94a3b8; display:flex; gap:12px; align-items:center;">
+                <span>Stop-Loss: <strong style="color:#ff5252; font-family:'JetBrains Mono';">৳ {risk.get('stop_loss_price', 0.0)}</strong></span>
+                <span style="color:#475569;">|</span>
+                <span>Target 1: <strong style="color:#00e676; font-family:'JetBrains Mono';">৳ {risk.get('target_price_1', 0.0)}</strong></span>
+                <span style="color:#475569;">|</span>
+                <span>Risk-Reward: <strong style="color:#00b0ff; font-family:'JetBrains Mono';">{risk.get('risk_reward_ratio', 2.0)}:1</strong></span>
+            </div>
+        </div>
+        <div style="margin-top:14px; padding:12px 16px; background:rgba(0,0,0,0.3); border-radius:10px; border:1px solid #282c39;">
+            <div style="font-size:14px; color:#f1f5f9; line-height:1.55; margin-bottom:6px;">
+                <strong style="color:#ffffff;">Thesis (EN):</strong> {decision.get('summary_en', 'Multi-agent analysis generated.')}
+            </div>
+            <div style="font-size:13.5px; color:#00e676; line-height:1.55;">
+                <strong style="color:#00e676;">সিদ্ধান্ত (বাংলা):</strong> {decision.get('summary_bn', 'বিশ্লেষণ সম্পন্ন হয়েছে।')}
+            </div>
+        </div>
+    </div>
+    """)
+
+    # Multi-Factor Score Breakdown Gauges
+    col_ag_f1, col_ag_f2, col_ag_f3, col_ag_f4, col_ag_f5 = st.columns(5)
+    with col_ag_f1:
+        st.metric("Fundamental Health", f"{fund_score:.1f}/100", "0.25 Weight")
+    with col_ag_f2:
+        st.metric("Technical Momentum", f"{tech_score:.1f}/100", "0.25 Weight")
+    with col_ag_f3:
+        st.metric("DSEX Market Trend", f"{trend.get('trend_score', 75.0):.1f}/100", "0.15 Weight")
+    with col_ag_f4:
+        st.metric("Macro Climate Score", f"{macro.get('macro_score', 81.3):.1f}/100", "0.15 Weight")
+    with col_ag_f5:
+        st.metric("Manipulation Risk", f"{manip.get('manipulation_risk_score', 15.0):.1f}/100", "-0.10 Penalty")
+
+    st.markdown("<div style='margin-top: 14px;'></div>", unsafe_allow_html=True)
+
+    # 12 Mini Sections for All 12 Agents + Interactive Chatbot
+    tab_ag_pipeline, tab_ag_debate, tab_ag_matrix, tab_ag_backtest, tab_ag_chat = st.tabs([
+        "🔄 Step-by-Step 12-Agent Pipeline Trace",
+        "⚔️ Bull vs. Bear Adversarial Debate",
+        "👥 12-Agent Intelligence Matrix",
+        "⚡ Backtest & HITL Execution",
+        "💬 AI Committee Discussion Chat"
+    ])
+
+    # 1. Pipeline Trace
+    with tab_ag_pipeline:
+        st.markdown("### 🔄 Sequential 12-Agent Execution Trace")
+        st.caption("Live evidence collection, macroeconomic modeling, cash flow verification, adversarial debate, risk filtering, and CIO synthesis.")
+        
+        steps_data = [
+            {
+                "num": "01",
+                "icon": "📊",
+                "name": "Market Data & DSE Scraper Agent",
+                "tool": "DSELiveScraperTool + HistoricalOHLCV",
+                "why": "Ingests real-time trading price (LTP), historical OHLCV candles, and category baseline from dsebd.org.",
+                "summary": f"Ingested 90-day OHLCV for {active_ticker}. Current LTP: ৳ {ltp_val:.2f}, Category: {profile.get('category', 'A')}, Floor Price: ৳ {risk.get('floor_price', 0.0):.2f}.",
+                "payload": {"ltp": ltp_val, "category": profile.get("category", "A"), "floor_price": risk.get("floor_price", 0.0), "data_points": 90}
+            },
+            {
+                "num": "02",
+                "icon": "📊",
+                "name": "Market Trend & DSEX Breadth Agent",
+                "tool": "DSEMarketOverviewTool + BreadthEngine",
+                "why": "Analyzes overall DSE market conditions, including DSEX/DS30 index trends and advance/decline breadth.",
+                "summary": f"Market Regime: {trend.get('market_regime', 'RANGE-BOUND CONSOLIDATION')}. DSEX: {trend.get('dsex_index', 5640.09):,.2f} ({trend.get('dsex_change_pct', 0.0):+.2f}%), Turnover: ৳ {trend.get('total_turnover_bdt_crore', 506.7):.1f} Cr.",
+                "payload": trend
+            },
+            {
+                "num": "03",
+                "icon": "🏦",
+                "name": "Macro-Economic & Monetary Policy Agent",
+                "tool": "BangladeshMacroTool + TransmissionModel",
+                "why": "Examines Bangladesh inflation (CPI), policy/repo interest rates (10.0%), USD/BDT exchange rates, and sector sensitivity.",
+                "summary": f"Inflation: {macro.get('cpi_inflation_pct', 9.85)}%, Repo Rate: {macro.get('repo_rate_pct', 10.0)}%, USD/BDT: ৳ {macro.get('usd_bdt_rate', 120.25)}, Sector Rating: {macro.get('sector_impact_rating', 'FAVORABLE')}.",
+                "payload": macro
+            },
+            {
+                "num": "04",
+                "icon": "📑",
+                "name": "Fundamental & Corporate Disclosure Auditor",
+                "tool": "DSECorporateDisclosureTool + CashFlowAuditor",
+                "why": "Audits annual EPS and NAV while performing the Paper Profit Check (NOCFPS cash flow vs reported profits).",
+                "summary": f"EPS: ৳ {fund.get('eps_annual', 'N/A')}, NAV: ৳ {fund.get('nav_per_share', 'N/A')}, P/E: {fund.get('p_e_ratio', 'N/A')}x. Health Score: {fund_score:.1f}/100.",
+                "payload": {"eps_annual": fund.get("eps_annual"), "nav_per_share": fund.get("nav_per_share"), "p_e_ratio": fund.get("p_e_ratio"), "health_score": fund_score}
+            },
+            {
+                "num": "05",
+                "icon": "📈",
+                "name": "Technical & Quant Momentum Agent",
+                "tool": "PythonQuantTool + IndicatorEngine",
+                "why": "Computes quantitative momentum oscillators (RSI, MACD, 20/50/200 EMAs) to detect price breakouts.",
+                "summary": f"RSI (14): {tech.get('rsi', 50.0)}, MACD: {tech.get('macd', 0.0):.2f}, Tech Momentum Score: {tech_score:.1f}/100.",
+                "payload": {"rsi": tech.get("rsi"), "macd": tech.get("macd"), "tech_score": tech_score}
+            },
+            {
+                "num": "06",
+                "icon": "🇧🇩",
+                "name": "Bangla NLP & Retail Sentiment Agent",
+                "tool": "BanglaNewsCrawlerTool + RumorClassifier",
+                "why": "Parses financial media headlines and scans retail chatter for rumor keywords to score investor sentiment.",
+                "summary": f"Market Sentiment: {sent.get('sentiment_en', 'NEUTRAL')} (Score: {sent.get('aggregated_sentiment_score', 0.0):+.2f}), Rumor Risk: {sent.get('rumor_risk_pct', 0.0):.1f}%.",
+                "payload": sent
+            },
+            {
+                "num": "07",
+                "icon": "🕵️",
+                "name": "Insider & Manipulation Hunter Agent",
+                "tool": "InsiderTrackerTool + AnomalyDetector",
+                "why": "Enforces BSEC 30% statutory sponsor holding minimums and screens for low-float circular trading anomalies.",
+                "summary": f"Sponsor Holding: {manip.get('sponsor_director_pct', 0.0)}% (BSEC 30% rule passed), Manipulation Risk Level: {manip.get('risk_level', 'LOW')}.",
+                "payload": manip
+            },
+            {
+                "num": "08",
+                "icon": "⚔️",
+                "name": "Bull vs. Bear Adversarial Debate Agent",
+                "tool": "DebateArenaTool + DialecticalModel",
+                "why": "Pitches growth catalysts against downside liquidity risks in an adversarial debate to eliminate confirmation bias.",
+                "summary": f"🐂 Bull Upside: +{bull.get('target_upside_pct', 14.5)}% vs. 🐻 Bear Downside: -{bear.get('downside_risk_pct', 8.0)}%. Recorded {len(debate)} exchanges.",
+                "payload": {"bull_thesis": bull, "bear_thesis": bear}
+            },
+            {
+                "num": "09",
+                "icon": "🛡️",
+                "name": "Risk & Margin Compliance Agent",
+                "tool": "RiskCalculatorTool + MarginCallSimulator",
+                "why": "Calculates dynamic position sizing, enforces DSE margin ratio limits (1:0.5), and sets stop-loss levels.",
+                "summary": f"Position Size: {risk.get('recommended_allocation_pct', 10)}% (৳ {risk.get('recommended_capital_bdt', 0.0):,.0f}), Stop-Loss: ৳ {risk.get('stop_loss_price', 0.0):.2f}.",
+                "payload": risk
+            },
+            {
+                "num": "10",
+                "icon": "🎯",
+                "name": "Supervisor CIO Decision Synthesizer",
+                "tool": "DecisionSynthesizer + BilingualModel",
+                "why": "Evaluates the weighted multi-factor matrix, adjudicates debate, and issues bilingual English & Bengali verdicts.",
+                "summary": f"Final Verdict: {action} ({confidence:.1f}% Confidence). Target 1: ৳ {risk.get('target_price_1', 0.0):.2f}.",
+                "payload": decision
+            },
+            {
+                "num": "11",
+                "icon": "⚡",
+                "name": "Backtesting & Execution Engine Agent",
+                "tool": "BacktesterTool + SimulationExecutor",
+                "why": "Simulates trade execution accounting for DSE 0.4% brokerage commission and projects win-rate & CAGR.",
+                "summary": f"Simulated order filled: {action} {risk.get('recommended_shares', 0):,} shares @ ৳ {ltp_val:.2f}. Win Rate: {backtest.get('simulated_90d_win_rate_pct', 71.4)}%.",
+                "payload": backtest
+            },
+            {
+                "num": "12",
+                "icon": "🧠",
+                "name": "Learning & Persistent Memory Agent",
+                "tool": "MemoryStoreTool + SQLiteDatabase",
+                "why": "Extracts key lesson reflections and stores post-mortem analytics in SQLite & JSON databases.",
+                "summary": f"Post-mortem reflection saved to persistent SQLite memory store.",
+                "payload": {"database": "market_memory.db", "status": "SAVED"}
+            }
+        ]
+
+        for step in steps_data:
+            render_html(f"""
+            <div class="pipeline-step-card">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                    <div style="display:flex; align-items:center;">
+                        <span class="step-num-badge">STEP {step['num']}</span>
+                        <span class="step-agent-title">{step['icon']} {step['name']}</span>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <span style="font-size:11px; color:#64748b; font-family:'JetBrains Mono';">🛠️ {step['tool']}</span>
+                        <span class="step-status-pill">✅ COMPLETED</span>
+                    </div>
+                </div>
+                <div class="step-why-box">
+                    <strong>🎯 Why this agent ran:</strong> {step['why']}
+                </div>
+                <div style="font-size:13px; color:#f1f5f9; margin-top:6px; line-height:1.4;">
+                    <strong>Output Summary:</strong> {step['summary']}
+                </div>
+            </div>
+            """)
+            with st.expander(f"🔍 Inspect Step {step['num']} State Payload (JSON Data)", expanded=False):
+                st.json(step["payload"])
+
+    # 2. Bull vs Bear Debate
+    with tab_ag_debate:
+        st.markdown("### ⚔️ Dialectical Bull vs. Bear Adversarial Arena")
+        col_db1, col_db2 = st.columns(2)
+        with col_db1:
+            cat_items = "".join([f"<li>{c}</li>" for c in bull.get('key_catalysts', [])])
+            render_html(f"""
+            <div class="mm-card" style="border-left: 4px solid #00e676; background: rgba(0, 230, 118, 0.04);">
+                <h4 style="color:#00e676; margin-top:0;">🐂 Bull Thesis (+{bull.get('target_upside_pct', 14.5)}% Upside)</h4>
+                <ul>{cat_items}</ul>
+            </div>
+            """)
+        with col_db2:
+            risk_items = "".join([f"<li>{r}</li>" for r in bear.get('risk_factors', [])])
+            render_html(f"""
+            <div class="mm-card" style="border-left: 4px solid #ff5252; background: rgba(255, 82, 82, 0.04);">
+                <h4 style="color:#ff5252; margin-top:0;">🐻 Bear Counter-Thesis (-{bear.get('downside_risk_pct', 8.0)}% Risk)</h4>
+                <ul>{risk_items}</ul>
+            </div>
+            """)
+
+        st.markdown("#### 💬 Adversarial Transcript:")
+        for msg in debate:
+            spk = msg.get("speaker", "Agent")
+            clr = "#00e676" if "Bull" in spk else "#ff5252"
+            render_html(f"""
+            <div class="mm-card" style="border-left: 3px solid {clr}; padding:10px 14px; margin-bottom:8px;">
+                <strong>{spk}:</strong> {msg.get('content')}
+            </div>
+            """)
+
+    # 3. Agent Intelligence Matrix
+    with tab_ag_matrix:
+        ag_t0, ag_t00, ag_t1, ag_t2, ag_t3, ag_t4, ag_t5 = st.tabs([
+            "📊 Market Trend",
+            "🏦 Macro-Economic",
+            "📑 Fundamental Auditor",
+            "📈 Technical Quant",
+            "🇧🇩 Media Sentiment",
+            "🕵️ Manipulation Hunter",
+            "🛡️ Risk & Compliance"
+        ])
+        with ag_t0:
+            col_tr1, col_tr2, col_tr3 = st.columns(3)
+            col_tr1.metric("DSEX Index", f"{trend.get('dsex_index', 5640.09):,.2f}", f"{trend.get('dsex_change_pct', 0.0):+.2f}%")
+            col_tr2.metric("Total DSE Turnover", f"৳ {trend.get('total_turnover_bdt_crore', 506.7):.1f} Cr", "Day Turnover")
+            col_tr3.metric("Market Breadth", f"{trend.get('market_breadth_ratio', 1.15)}:1", f"{trend.get('issues_advanced', 175)} Adv / {trend.get('issues_declined', 152)} Dec")
+            st.markdown(f"**Market Regime:** `{trend.get('market_regime', 'RANGE-BOUND CONSOLIDATION')}`")
+            st.info(f"💡 {trend.get('summary_en', 'Market trend evaluated.')}")
+
+        with ag_t00:
+            col_mc1, col_mc2, col_mc3 = st.columns(3)
+            col_mc1.metric("CPI Inflation", f"{macro.get('cpi_inflation_pct', 9.85)}%", "Headline CPI")
+            col_mc2.metric("Policy Repo Rate", f"{macro.get('repo_rate_pct', 10.0)}%", "Contractionary Stance")
+            col_mc3.metric("USD / BDT Rate", f"৳ {macro.get('usd_bdt_rate', 120.25)}", f"Reserves: ${macro.get('forex_reserves_bn_usd', 20.45)}B")
+            st.markdown(f"**Sector Impact on {profile.get('sector', 'Active Sector')}:** `{macro.get('sector_impact_rating', 'FAVORABLE')}`")
+
+        with ag_t1:
+            col_fa, col_fb, col_fc = st.columns(3)
+            col_fa.metric("Annual EPS", f"৳ {fund.get('eps_annual', 'N/A')}", f"P/E: {fund.get('p_e_ratio', 'N/A')}x")
+            col_fb.metric("NOCFPS (Cash Flow)", f"৳ {fund.get('nocfps', 'N/A')}", f"Cash/EPS: {fund.get('cash_flow_to_eps_ratio', 'N/A')}")
+            col_fc.metric("NAV Per Share", f"৳ {fund.get('nav_per_share', 'N/A')}", f"P/NAV: {fund.get('p_nav_ratio', 'N/A')}x")
+
+        with ag_t2:
+            col_ta, col_tb, col_tc = st.columns(3)
+            col_ta.metric("RSI (14)", f"{tech.get('rsi', 50.0)}")
+            col_tb.metric("MACD Line", f"{tech.get('macd', 0.0):.2f}", f"Signal: {tech.get('macd_signal', 0.0):.2f}")
+            col_tc.metric("Volume Surge", f"{tech.get('volume_surge_ratio', 1.0)}x", "vs 10-day avg")
+
+        with ag_t3:
+            col_s1, col_s2 = st.columns(2)
+            col_s1.metric("Market Sentiment", sent.get("sentiment_en", "NEUTRAL"), f"Score: {sent.get('aggregated_sentiment_score', 0.0):+.2f}")
+            col_s2.metric("Rumor Risk", f"{sent.get('rumor_risk_pct', 0.0):.1f}%", "BSEC Monitored")
+
+        with ag_t4:
+            st.metric("Sponsor-Director Holding", f"{manip.get('sponsor_director_pct', 0.0)}%", "BSEC Threshold: 30%")
+            st.metric("Manipulation Risk", manip.get("risk_level", "LOW"), f"Index: {manip.get('manipulation_risk_score', 15.0)}/100")
+
+        with ag_t5:
+            st.write(f"**Floor Buffer Distance:** `+{risk.get('floor_distance_pct', 5.0)}%`")
+            st.write(f"**Risk-Reward Ratio:** `{risk.get('risk_reward_ratio', 2.0)}:1`")
+
+    # 4. Backtest & HITL Execution
+    with tab_ag_backtest:
+        st.markdown("### 🛑 Human-in-the-Loop Execution Gate")
+        st.info(f"Recommended Order: **{action}** for **৳ {risk.get('recommended_capital_bdt', 0.0):,.0f}** ({risk.get('recommended_shares', 0):,} shares @ ৳ {ltp_val:.2f})")
+        
+        col_h1, col_h2 = st.columns(2)
+        with col_h1:
+            hitl_decision = st.radio("Execution Command:", ["Approve Recommended Allocation", "Adjust Capital Size", "Cancel / Reject"], key="ag_hitl_radio")
+        with col_h2:
+            if hitl_decision == "Adjust Capital Size":
+                adj_cap = st.slider("Adjusted Capital (BDT)", 10000.0, float(portfolio_capital), float(risk.get('recommended_capital_bdt') or 50000.0), step=10000.0, key="ag_hitl_slider")
+        
+        if st.button("Confirm & Dispatch Execution", type="primary", key="ag_hitl_dispatch_btn"):
+            if user:
+                memory_store.log_user_activity(
+                    user_email=user["email"],
+                    action_type="Trade Execution",
+                    target_ticker=active_ticker,
+                    action_title=f"Order Dispatched: {action} {active_ticker}",
+                    details=f"Kelly sizing: {risk.get('recommended_shares', 0)} shares @ ৳ {ltp_val:.2f}. Capital: ৳ {portfolio_capital:,.0f}",
+                    result_verdict="ORDER DISPATCHED",
+                    capital_allocated=float(portfolio_capital),
+                    status="APPROVED"
+                )
+            st.success(f"✅ Trade Dispatched! Order filled for {active_ticker}.")
+            st.balloons()
+
+        st.divider()
+        st.markdown("#### ⚡ 90-Day Backtesting Engine Metrics")
+        col_bt1, col_bt2, col_bt3, col_bt4 = st.columns(4)
+        col_bt1.metric("Simulated Win Rate", f"{backtest.get('simulated_90d_win_rate_pct', 70.0)}%")
+        col_bt2.metric("Profit Factor", f"{backtest.get('simulated_profit_factor', 2.0)}x")
+        col_bt3.metric("Max Drawdown", f"{backtest.get('max_drawdown_pct', 5.0)}%")
+        col_bt4.metric("Expected CAGR", f"{backtest.get('expected_cagr_pct', 20.0)}%")
+
+    # 5. AI Discussion Chatbot
+    with tab_ag_chat:
         st.markdown("### 💬 AI Investment Committee Discussion")
-        st.caption("Chat with specialized AI agents regarding stock valuations, DSE rules, and trading execution.")
+        st.caption("Chat with specialized AI agent personas regarding stock valuations, DSE rules, and trading execution.")
 
         if "chat_history" not in st.session_state or st.session_state.get("chat_ticker") != active_ticker:
             st.session_state.chat_history = [
@@ -2284,7 +2706,6 @@ if selected_view in ["Active Stocks", "⚡ Active Stocks"]:
             if st.button("🕵️ Rumor & Fake News Verifier", key="tc_q_rumor", use_container_width=True):
                 quick_query = f"I heard a rumor on Facebook/Telegram that {active_ticker} is signing a huge export deal and will give 50% bonus share. Is this real or fake and predict price impact?"
 
-        # Chat history with Hybrid Interactive Calculator Cards
         for msg_idx, msg in enumerate(st.session_state.chat_history):
             avatar = msg.get("avatar") or ("👤" if msg.get("role") == "user" else "🤖")
             with st.chat_message(msg.get("role", "assistant"), avatar=avatar):
@@ -2292,7 +2713,6 @@ if selected_view in ["Active Stocks", "⚡ Active Stocks"]:
                     st.caption(f"**{msg['persona_name']}**")
                 st.markdown(msg.get("content", ""))
                 
-                # Render In-Chat Interactive Calculator Card if payload present
                 card_type = msg.get("card_type")
                 card_data = msg.get("card_data")
                 if card_type and card_data:
@@ -2334,694 +2754,598 @@ if selected_view in ["Active Stocks", "⚡ Active Stocks"]:
                 })
                 st.rerun()
 
-    # TAB 2: EXECUTIVE ANALYSIS
-    with tab_overview:
-        col_e1, col_e2, col_e3, col_e4 = st.columns(4)
-        with col_e1:
-            st.metric("Latest Price (LTP)", f"৳ {ltp_val:.2f}", f"Floor: ৳ {risk.get('floor_price', 0.0):.2f}")
-        with col_e2:
-            st.metric("Stop-Loss Price", f"৳ {risk.get('stop_loss_price', 0.0):.2f}", "-5.0% Risk Limit")
-        with col_e3:
-            st.metric("Target Price (T1)", f"৳ {risk.get('target_price_1', 0.0):.2f}", "+8.5% Upside")
-        with col_e4:
-            st.metric("Allocation Size", f"৳ {risk.get('recommended_capital_bdt', 0.0):,.0f}", f"{risk.get('recommended_allocation_pct', 10)}% Portfolio")
 
-        st.markdown("#### 🔍 Institutional Multi-Factor Gauges")
-        col_g1, col_g2, col_g3, col_g4 = st.columns(4)
-        with col_g1:
-            st.progress(min(1.0, max(0.0, fund_score / 100.0)), text=f"Fundamental: {fund_score:.1f}/100")
-        with col_g2:
-            st.progress(min(1.0, max(0.0, tech_score / 100.0)), text=f"Technical: {tech_score:.1f}/100")
-        with col_g3:
-            sent_sc = float(sent.get('aggregated_sentiment_score') or 0.0)
-            st.progress(min(1.0, max(0.0, (sent_sc + 1.0) / 2.0)), text=f"Sentiment: {sent.get('sentiment_bn', 'নিরপেক্ষ')}")
-        with col_g4:
-            m_sc = float(manip.get('manipulation_risk_score') or 15.0)
-            st.progress(min(1.0, max(0.0, m_sc / 100.0)), text=f"Manipulation Risk: {manip.get('risk_level', 'LOW')}")
+# ---------------------------------------------------------------------
+# 4. BUY / SELL / PROFIT VIEW (REAL-TIME P&L & AI RECOMMENDATIONS)
+# ---------------------------------------------------------------------
+elif selected_view in ["Buy / Sell / Profit", "💰 Buy / Sell / Profit", "Buy/Sell/Profit", "💰 Buy/Sell & Profit Tracker", "Buy/Sell & Profit Tracker"]:
+    # Load live price feed
+    live_prices = fetch_live_dse_prices()
+    user_email_for_pnl = user["email"] if user else "adnan@dse.com.bd"
+    
+    # Fetch active user portfolio holdings from SQLite
+    raw_holdings = memory_store.get_user_holdings(user_email_for_pnl)
+    pnl_summary = calculate_portfolio_pnl_metrics(raw_holdings, live_prices)
+    signals_data = generate_dse_buy_sell_signals()
 
-    # TAB 3: INTERACTIVE CANDLESTICK CHART
-    with tab_chart:
-        df_candlestick = fetch_dse_historical_ohlcv(active_ticker, days=90)
-        fig_candle = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.06, row_heights=[0.75, 0.25])
-        
-        fig_candle.add_trace(go.Candlestick(
-            x=df_candlestick['date'],
-            open=df_candlestick['open'],
-            high=df_candlestick['high'],
-            low=df_candlestick['low'],
-            close=df_candlestick['close'],
-            name="OHLC Price"
-        ), row=1, col=1)
-        
-        ema20 = df_candlestick['close'].ewm(span=20, adjust=False).mean()
-        ema50 = df_candlestick['close'].ewm(span=50, adjust=False).mean()
-        fig_candle.add_trace(go.Scatter(x=df_candlestick['date'], y=ema20, line=dict(color='#00e676', width=1.5), name='20 EMA'), row=1, col=1)
-        fig_candle.add_trace(go.Scatter(x=df_candlestick['date'], y=ema50, line=dict(color='#ffb74d', width=1.5), name='50 EMA'), row=1, col=1)
-        
-        fl_price = float(profile.get("floor_price") or (df_candlestick['close'].iloc[-1] * 0.95))
-        fig_candle.add_hline(y=fl_price, line_dash="dash", line_color="#ff5252", annotation_text="DSE Floor Price", row=1, col=1)
-        
-        v_colors = ['#00e676' if row['close'] >= row['open'] else '#ff5252' for _, row in df_candlestick.iterrows()]
-        fig_candle.add_trace(go.Bar(x=df_candlestick['date'], y=df_candlestick['volume'], marker_color=v_colors, name="Volume"), row=2, col=1)
-        
-        fig_candle.update_layout(
-            title=f"{active_ticker} 90-Day DSE Candlestick Chart (EMAs & Floor Level)",
-            template="plotly_dark",
-            height=520,
-            margin=dict(l=20, r=20, t=40, b=20),
-            paper_bgcolor='#151820',
-            plot_bgcolor='#151820'
+    total_inv = pnl_summary["total_invested_bdt"]
+    total_val = pnl_summary["total_current_value_bdt"]
+    total_pnl = pnl_summary["total_pnl_bdt"]
+    total_pnl_pct = pnl_summary["total_pnl_pct"]
+    win_cnt = pnl_summary["winning_positions"]
+    loss_cnt = pnl_summary["losing_positions"]
+
+    # Header section
+    render_html(f"""
+    <div style="margin-bottom: 20px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div>
+                <h2 style='margin:0; font-family:"Outfit", sans-serif; font-size:25px; font-weight:800; color:#f8fafc; letter-spacing:-0.5px;'>
+                    💰 Share Buy/Sell Signals & Profit/Loss Tracker
+                </h2>
+                <div style="font-size:12.5px; color:#94a3b8; margin-top:3px;">
+                    সহজ শেয়ার ক্রয়-বিক্রয় ও লাভ-ক্ষতি ট্র্যাকার — Instant clarity on which shares to <strong>BUY</strong>, which to <strong>SELL</strong>, and live <strong>Profit & Loss (P&L)</strong> in Bangladeshi Taka (৳).
+                </div>
+            </div>
+            <span class="live-beacon">
+                <span class="beacon-dot"></span>
+                <span>LIVE DSE P&L ENGINE</span>
+            </span>
+        </div>
+    </div>
+    """)
+
+    # Top Executive Summary KPI Cards
+    pnl_color_cls = "text-green" if total_pnl >= 0 else "text-red"
+    pnl_sign = "+" if total_pnl >= 0 else ""
+    pnl_badge_bg = "rgba(0, 230, 118, 0.15)" if total_pnl >= 0 else "rgba(255, 82, 82, 0.15)"
+    pnl_badge_border = "rgba(0, 230, 118, 0.4)" if total_pnl >= 0 else "rgba(255, 82, 82, 0.4)"
+    pnl_badge_text = "#00e676" if total_pnl >= 0 else "#ff5252"
+
+    col_k1, col_k2, col_k3, col_k4 = st.columns(4)
+    with col_k1:
+        st.metric(
+            label="💵 Total Money Invested",
+            value=f"৳ {total_inv:,.0f}",
+            help="Total cash you spent buying your current shares"
         )
-        fig_candle.update_xaxes(rangeslider_visible=False)
-        st.plotly_chart(fig_candle, use_container_width=True)
-
-    # TAB 4: BULL VS BEAR DEBATE
-    with tab_debate:
-        st.markdown("### ⚔️ Dialectical Bull vs. Bear Adversarial Arena")
-        col_db1, col_db2 = st.columns(2)
-        with col_db1:
-            cat_items = "".join([f"<li>{c}</li>" for c in bull.get('key_catalysts', [])])
-            render_html(f"""
-            <div class="mm-card" style="border-left: 4px solid #00e676; background: rgba(0, 230, 118, 0.04);">
-                <h4 style="color:#00e676; margin-top:0;">🐂 Bull Thesis (+{bull.get('target_upside_pct', 14.5)}% Upside)</h4>
-                <ul>
-                    {cat_items}
-                </ul>
-            </div>
-            """)
-        with col_db2:
-            risk_items = "".join([f"<li>{r}</li>" for r in bear.get('risk_factors', [])])
-            render_html(f"""
-            <div class="mm-card" style="border-left: 4px solid #ff5252; background: rgba(255, 82, 82, 0.04);">
-                <h4 style="color:#ff5252; margin-top:0;">🐻 Bear Counter-Thesis (-{bear.get('downside_risk_pct', 8.0)}% Risk)</h4>
-                <ul>
-                    {risk_items}
-                </ul>
-            </div>
-            """)
-
-        st.markdown("#### 💬 Adversarial Transcript:")
-        for msg in debate:
-            spk = msg.get("speaker", "Agent")
-            clr = "#00e676" if "Bull" in spk else "#ff5252"
-            render_html(f"""
-            <div class="mm-card" style="border-left: 3px solid {clr}; padding:10px 14px; margin-bottom:8px;">
-                <strong>{spk}:</strong> {msg.get('content')}
-            </div>
-            """)
-
-    # TAB 5: MULTI-AGENT INTELLIGENCE MATRIX
-    with tab_agents:
-        ag_t0, ag_t00, ag_t1, ag_t2, ag_t3, ag_t4, ag_t5 = st.tabs([
-            "📊 Market Trend",
-            "🏦 Macro-Economic",
-            "📑 Fundamental Auditor",
-            "📈 Technical Quant",
-            "🇧🇩 Media Sentiment",
-            "🕵️ Manipulation Hunter",
-            "🛡️ Risk & Compliance"
-        ])
-        
-        with ag_t0:
-            col_tr1, col_tr2, col_tr3 = st.columns(3)
-            col_tr1.metric("DSEX Index", f"{trend.get('dsex_index', 5640.09):,.2f}", f"{trend.get('dsex_change_pct', 0.0):+.2f}%")
-            col_tr2.metric("Total DSE Turnover", f"৳ {trend.get('total_turnover_bdt_crore', 506.7):.1f} Cr", "Day Turnover")
-            col_tr3.metric("Market Breadth", f"{trend.get('market_breadth_ratio', 1.15)}:1", f"{trend.get('issues_advanced', 175)} Adv / {trend.get('issues_declined', 152)} Dec")
-            
-            st.markdown(f"**Market Regime:** `{trend.get('market_regime', 'RANGE-BOUND CONSOLIDATION')}` | **Stance:** `{trend.get('market_stance', 'NEUTRAL')}`")
-            st.info(f"💡 **Market Overview:** {trend.get('summary_en', 'Market trend evaluated.')}")
-
-        with ag_t00:
-            col_mc1, col_mc2, col_mc3 = st.columns(3)
-            col_mc1.metric("CPI Inflation", f"{macro.get('cpi_inflation_pct', 9.85)}%", "Headline CPI")
-            col_mc2.metric("Policy Repo Rate", f"{macro.get('repo_rate_pct', 10.0)}%", "Contractionary Stance")
-            col_mc3.metric("USD / BDT Rate", f"৳ {macro.get('usd_bdt_rate', 120.25)}", f"Reserves: ${macro.get('forex_reserves_bn_usd', 20.45)}B")
-            
-            st.markdown(f"**Macro Climate:** `{macro.get('macro_regime', 'TIGHT MONETARY POLICY')}` | **Sector Rating on {profile.get('sector', 'Active Sector')}:** `{macro.get('sector_impact_rating', 'FAVORABLE')}`")
-            st.write(f"**Transmission Mechanism:** {macro.get('transmission_note', 'Direct interest rate and currency impacts.')}")
-
-        with ag_t1:
-            col_fa, col_fb, col_fc = st.columns(3)
-            col_fa.metric("Annual EPS", f"৳ {fund.get('eps_annual', 'N/A')}", f"P/E: {fund.get('p_e_ratio', 'N/A')}x")
-            col_fb.metric("NOCFPS (Cash Flow)", f"৳ {fund.get('nocfps', 'N/A')}", f"Cash/EPS: {fund.get('cash_flow_to_eps_ratio', 'N/A')}")
-            col_fc.metric("NAV Per Share", f"৳ {fund.get('nav_per_share', 'N/A')}", f"P/NAV: {fund.get('p_nav_ratio', 'N/A')}x")
-            if fund.get("is_paper_profit_warning"):
-                st.error("⚠️ Paper Profit Warning: Operating Cash Flow lags reported EPS!")
-            else:
-                st.success("✅ Clean Cash Flow Conversion: Profits backed by actual operating cash.")
-
-        with ag_t2:
-            col_ta, col_tb, col_tc = st.columns(3)
-            col_ta.metric("RSI (14)", f"{tech.get('rsi', 50.0)}")
-            col_tb.metric("MACD Line", f"{tech.get('macd', 0.0):.2f}", f"Signal: {tech.get('macd_signal', 0.0):.2f}")
-            col_tc.metric("Volume Surge", f"{tech.get('volume_surge_ratio', 1.0)}x", "vs 10-day avg")
-
-        with ag_t3:
-            col_s1, col_s2 = st.columns(2)
-            col_s1.metric("Overall Market Sentiment", sent.get("sentiment_en", "NEUTRAL"), f"Score: {sent.get('aggregated_sentiment_score', 0.0):+.2f}")
-            col_s2.metric("Rumor & Social Hype Risk", f"{sent.get('rumor_risk_pct', 0.0):.1f}%", "LOW HYPE RISK" if sent.get('rumor_risk_pct', 0.0) < 30 else "ELEVATED RISK")
-            
-            st.markdown("#### 📰 Recent News & Corporate Intelligence:")
-            for nw in sent.get("news_items", []):
-                st.markdown(f"- **[{nw.get('source', 'DSE')}]** {nw.get('title')} *({nw.get('date', '')})*")
-
-        with ag_t4:
-            st.metric("Sponsor-Director Holding", f"{manip.get('sponsor_director_pct', 0.0)}%", "BSEC Threshold: 30%")
-            st.metric("Manipulation Risk", manip.get("risk_level", "LOW"), f"Index: {manip.get('manipulation_risk_score', 15.0)}/100")
-
-        with ag_t5:
-            st.write(f"**Liquidity Trap Assessment:** `{risk.get('liquidity_lock_risk', 'LOW')}`")
-            st.write(f"**Floor Buffer Distance:** `+{risk.get('floor_distance_pct', 5.0)}%`")
-            st.write(f"**Risk-Reward Ratio:** `{risk.get('risk_reward_ratio', 2.0)}:1`")
-
-    # TAB 5.5: STEP-BY-STEP MULTI-AGENT PIPELINE TRACE
-    with tab_pipeline:
-        st.markdown("### 🔄 Multi-Agent Step-by-Step Execution Pipeline")
-        st.caption("End-to-end LangGraph multi-agent decision trace: inspect live evidence collection, macro modeling, adversarial debating, risk filtering, and final CIO synthesis.")
-
-        # =========================================================================
-        # 1. 1-CLICK INSTRUMENT SELECTOR & TRIGGER BAR (MATCHING SCREENSHOT 1)
-        # =========================================================================
-        all_avail_tickers = fetch_dse_ticker_list()
-        if not all_avail_tickers:
-            all_avail_tickers = list(DSE_COMPANIES_DATABASE.keys())
-        if active_ticker not in all_avail_tickers:
-            all_avail_tickers = [active_ticker] + all_avail_tickers
-
-        col_sel_box, col_sel_btn = st.columns([2.0, 3.0])
-        with col_sel_box:
-            selected_pipe_ticker = st.selectbox(
-                "⚡ 1-Click Load into AI Committee & Chart:",
-                options=all_avail_tickers,
-                index=all_avail_tickers.index(active_ticker) if active_ticker in all_avail_tickers else 0,
-                key="pipe_inline_ticker_select"
-            )
-        with col_sel_btn:
-            st.write("")
-            st.write("")
-            trigger_pipe_analysis = st.button(f"🎯 Analyze {selected_pipe_ticker} with AI Committee", type="primary", key="pipe_inline_analyze_btn", use_container_width=True)
-            if trigger_pipe_analysis or (selected_pipe_ticker != active_ticker):
-                st.session_state.active_ticker = selected_pipe_ticker
-                st.session_state.force_ticker_select = selected_pipe_ticker
-                st.rerun()
-
-        st.markdown("<div style='margin-top: 10px;'></div>", unsafe_allow_html=True)
-
-        # =========================================================================
-        # 2. PROMINENT CIO VERDICT SPOTLIGHT CARD (MATCHING SCREENSHOT 2)
-        # =========================================================================
+    with col_k2:
+        st.metric(
+            label="💎 Current Market Value",
+            value=f"৳ {total_val:,.0f}",
+            delta=f"{pnl_sign}৳ {total_pnl:,.0f}",
+            help="Today's live value of all your shares on Dhaka Stock Exchange"
+        )
+    with col_k3:
         render_html(f"""
-        <div class="mm-card" style="border-left: 5px solid #00e676; background: linear-gradient(135deg, rgba(0, 230, 118, 0.05) 0%, rgba(26, 28, 34, 0.95) 100%); margin-bottom: 20px; padding: 18px 22px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-                <div style="display:flex; align-items:center; gap:12px;">
-                    <span class="mm-pill {badge_class}" style="font-size:12.5px; font-weight:800; text-transform:uppercase; padding:5px 12px; letter-spacing:0.4px;">
-                        🎯 CIO VERDICT: {action}
-                    </span>
-                    <span style="color:#94a3b8; font-size:14px;">Confidence: <strong style="color:#ffffff; font-size:15px;">{confidence:.1f}%</strong></span>
+        <div style="background: #1a1c24; border: 1px solid {pnl_badge_border}; border-radius: 10px; padding: 10px 14px; height: 100%;">
+            <div style="font-size: 11px; font-weight: 700; color: #94a3b8; text-transform: uppercase;">Total Net Profit / Loss</div>
+            <div style="font-size: 22px; font-weight: 900; color: {pnl_badge_text}; font-family: 'JetBrains Mono', monospace; margin-top: 2px;">
+                {pnl_sign}৳ {abs(total_pnl):,.2f}
+            </div>
+            <div style="display:inline-block; background: {pnl_badge_bg}; color: {pnl_badge_text}; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; margin-top: 4px;">
+                {pnl_sign}{total_pnl_pct:.2f}% Overall Return
+            </div>
+        </div>
+        """)
+    with col_k4:
+        render_html(f"""
+        <div style="background: #1a1c24; border: 1px solid #282c3a; border-radius: 10px; padding: 10px 14px; height: 100%;">
+            <div style="font-size: 11px; font-weight: 700; color: #94a3b8; text-transform: uppercase;">Holdings Performance</div>
+            <div style="display:flex; align-items:center; gap:8px; margin-top:6px;">
+                <span style="background: rgba(0, 230, 118, 0.2); color: #00e676; border: 1px solid rgba(0, 230, 118, 0.4); padding: 4px 10px; border-radius: 8px; font-weight: 800; font-size: 12px;">
+                    🟢 {win_cnt} In Profit
+                </span>
+                <span style="background: rgba(255, 82, 82, 0.2); color: #ff5252; border: 1px solid rgba(255, 82, 82, 0.4); padding: 4px 10px; border-radius: 8px; font-weight: 800; font-size: 12px;">
+                    🔴 {loss_cnt} In Loss
+                </span>
+            </div>
+            <div style="font-size: 10.5px; color: #64748b; margin-top: 4px;">{pnl_summary['total_positions']} Active Positions Tracked</div>
+        </div>
+        """)
+
+    st.markdown("<div style='margin-top: 18px;'></div>", unsafe_allow_html=True)
+
+    # Main Feature Tabs
+    tab_my_portfolio, tab_buy_shares, tab_sell_shares, tab_pnl_guide = st.tabs([
+        "💼 My Live Portfolio (আমার পোর্টফোলিও লাভ-ক্ষতি)",
+        "🟢 Which Shares to BUY (কোন শেয়ার কিনবেন)",
+        "🔴 Which Shares to SELL / AVOID (কোন শেয়ার বিক্রি করবেন)",
+        "💡 Beginner's Guide: Understanding P&L (সহজ সহায়িকা)"
+    ])
+
+    # =========================================================================
+    # TAB 1: MY LIVE PORTFOLIO & PROFIT/LOSS TRACKER
+    # =========================================================================
+    with tab_my_portfolio:
+        col_hdr1, col_hdr2 = st.columns([2.5, 1.2])
+        with col_hdr1:
+            st.markdown("### 💼 My Active Stock Holdings & Live Profit/Loss (P&L)")
+            st.caption("Live market prices updated in real-time from Dhaka Stock Exchange. Shows exactly how much profit or loss you are making on every share.")
+        with col_hdr2:
+            st.write("")
+            with st.popover("➕ Add / Buy New Stock to Track", use_container_width=True):
+                st.markdown("<div style='font-size:14px; font-weight:800; color:#00e676; margin-bottom:6px;'>📥 Record Stock Purchase</div>", unsafe_allow_html=True)
+                st.markdown("<div style='font-size:11px; color:#94a3b8; margin-bottom:12px;'>Select a share and enter your buy price to start tracking profit/loss.</div>", unsafe_allow_html=True)
+                
+                all_tickers = fetch_dse_ticker_list()
+                buy_sym = st.selectbox("Stock Ticker Symbol", all_tickers, index=all_tickers.index("SQURPHARMA") if "SQURPHARMA" in all_tickers else 0, key="pop_buy_sym")
+                
+                # Auto-detect default price
+                sym_live = live_prices.get(buy_sym, {}) if isinstance(live_prices, dict) else {}
+                db_profile = DSE_COMPANIES_DATABASE.get(buy_sym) or {}
+                fallback_ltp = db_profile.get("base_ltp", 100.0) if isinstance(db_profile, dict) else 100.0
+                default_price = float(sym_live.get("ltp") or fallback_ltp)
+                
+                col_b1, col_b2 = st.columns(2)
+                with col_b1:
+                    buy_shares = st.number_input("Number of Shares", min_value=1, max_value=500000, value=200, step=50, key="pop_buy_qty")
+                with col_b2:
+                    buy_px = st.number_input("Buy Price (BDT)", min_value=1.0, max_value=20000.0, value=default_price, step=0.50, key="pop_buy_px")
+                
+                buy_notes = st.text_input("Optional Strategy Note", placeholder="e.g. Bought for dividend / swing trading", key="pop_buy_note")
+                
+                est_cost = buy_shares * buy_px
+                render_html(f"""
+                <div style="background:#13151b; border:1px solid #232734; border-radius:8px; padding:8px 12px; margin:10px 0;">
+                    <div style="display:flex; justify-content:space-between; font-size:12px;">
+                        <span style="color:#94a3b8;">Total Investment Cost:</span>
+                        <span style="color:#00e676; font-weight:800; font-family:'JetBrains Mono';">৳ {est_cost:,.2f}</span>
+                    </div>
                 </div>
-                <div style="font-size:13px; color:#94a3b8; display:flex; gap:12px; align-items:center;">
-                    <span>Stop-Loss: <strong style="color:#ff5252; font-family:'JetBrains Mono';">৳ {risk.get('stop_loss_price', 0.0)}</strong></span>
-                    <span style="color:#475569;">|</span>
-                    <span>Target 1: <strong style="color:#00e676; font-family:'JetBrains Mono';">৳ {risk.get('target_price_1', 0.0)}</strong></span>
-                    <span style="color:#475569;">|</span>
-                    <span>Risk-Reward: <strong style="color:#00b0ff; font-family:'JetBrains Mono';">{risk.get('risk_reward_ratio', 2.0)}:1</strong></span>
+                """)
+                
+                if st.button("💾 Add to My Portfolio", type="primary", use_container_width=True, key="pop_submit_buy"):
+                    res_add = memory_store.add_or_update_holding(
+                        user_email=user_email_for_pnl,
+                        symbol=buy_sym,
+                        shares=buy_shares,
+                        buy_price=buy_px,
+                        notes=buy_notes
+                    )
+                    if res_add.get("success"):
+                        st.success(f"Successfully added {buy_shares:,} shares of {buy_sym} @ ৳ {buy_px:,.2f}!")
+                        st.rerun()
+                    else:
+                        st.error(res_add.get("error", "Failed to add holding."))
+
+        # Render Holdings Cards / Table
+        if pnl_summary["enriched_holdings"]:
+            for h in pnl_summary["enriched_holdings"]:
+                sym = h["symbol"]
+                name = h["company_name"]
+                shares = h["shares"]
+                buy_p = h["avg_buy_price"]
+                ltp = h["current_ltp"]
+                inv = h["invested_bdt"]
+                cur_v = h["current_value_bdt"]
+                pnl = h["pnl_bdt"]
+                pnl_pct = h["pnl_pct"]
+                status_clr = h["status_color"]
+                status_txt = h["status_text"]
+                sign_str = "+" if pnl >= 0 else ""
+                
+                # Visual Recommendation based on P&L
+                if pnl_pct >= 10.0:
+                    rec_action = "💰 Take Partial Profit (+10% Target Reached)"
+                    rec_color = "#4ade80"
+                elif pnl_pct > 0.0:
+                    rec_action = "🟢 Hold & Ride Uptrend (In Healthy Profit)"
+                    rec_color = "#00e676"
+                elif pnl_pct >= -5.0:
+                    rec_action = "🟡 Hold (Normal Market Fluctuation)"
+                    rec_color = "#fbc02d"
+                else:
+                    rec_action = "🛑 Review Stop-Loss (Downside Risk)"
+                    rec_color = "#ff5252"
+
+                render_html(f"""
+                <div class="mm-card" style="border-left: 5px solid {status_clr}; padding: 18px 20px; margin-bottom: 14px; background: #181a22; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.3);">
+                    <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px;">
+                        <div>
+                            <div style="display:flex; align-items:center; gap:8px;">
+                                <span style="font-family:'Outfit', sans-serif; font-size:18px; font-weight:800; color:#ffffff;">{sym}</span>
+                                <span class="mm-pill" style="background:#232734; color:#94a3b8; font-size:11px;">{h['sector']}</span>
+                                <span class="mm-pill pill-green" style="font-size:10px;">Category {h['category']}</span>
+                            </div>
+                            <div style="font-size:12px; color:#94a3b8; margin-top:2px;">{name}</div>
+                        </div>
+                        <div style="text-align:right;">
+                            <span style="background:{status_clr}22; color:{status_clr}; border:1px solid {status_clr}55; padding:4px 10px; border-radius:6px; font-weight:800; font-size:12px;">
+                                {status_txt}
+                            </span>
+                        </div>
+                    </div>
+
+                    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap:12px; margin-top:14px; padding-top:12px; border-top:1px solid #262a37;">
+                        <div>
+                            <div style="font-size:11px; color:#64748b; font-weight:600; text-transform:uppercase;">Shares Owned</div>
+                            <div style="font-size:16px; font-weight:800; color:#f8fafc; font-family:'JetBrains Mono'; margin-top:2px;">
+                                {shares:,} <span style="font-size:12px; color:#94a3b8;">Units</span>
+                            </div>
+                        </div>
+                        <div>
+                            <div style="font-size:11px; color:#64748b; font-weight:600; text-transform:uppercase;">Your Buy Price</div>
+                            <div style="font-size:16px; font-weight:800; color:#94a3b8; font-family:'JetBrains Mono'; margin-top:2px;">
+                                ৳ {buy_p:,.2f}
+                            </div>
+                        </div>
+                        <div>
+                            <div style="font-size:11px; color:#64748b; font-weight:600; text-transform:uppercase;">Today's Live Price</div>
+                            <div style="font-size:16px; font-weight:800; color:#ffffff; font-family:'JetBrains Mono'; margin-top:2px;">
+                                ৳ {ltp:,.2f}
+                            </div>
+                        </div>
+                        <div>
+                            <div style="font-size:11px; color:#64748b; font-weight:600; text-transform:uppercase;">Total Invested</div>
+                            <div style="font-size:16px; font-weight:800; color:#cbd5e1; font-family:'JetBrains Mono'; margin-top:2px;">
+                                ৳ {inv:,.2f}
+                            </div>
+                        </div>
+                        <div>
+                            <div style="font-size:11px; color:#64748b; font-weight:600; text-transform:uppercase;">Current Value</div>
+                            <div style="font-size:16px; font-weight:800; color:#00e676; font-family:'JetBrains Mono'; margin-top:2px;">
+                                ৳ {cur_v:,.2f}
+                            </div>
+                        </div>
+                        <div style="background:{status_clr}15; border:1px solid {status_clr}40; border-radius:8px; padding:6px 10px;">
+                            <div style="font-size:11px; color:{status_clr}; font-weight:700; text-transform:uppercase;">Profit / Loss</div>
+                            <div style="font-size:17px; font-weight:900; color:{status_clr}; font-family:'JetBrains Mono'; margin-top:1px;">
+                                {sign_str}৳ {abs(pnl):,.2f}
+                            </div>
+                            <div style="font-size:11px; font-weight:800; color:{status_clr};">
+                                {sign_str}{pnl_pct:.2f}% Return
+                            </div>
+                        </div>
+                    </div>
+
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; padding-top:8px; border-top:1px dashed #262a37; font-size:11.5px;">
+                        <div>
+                            <span style="color:#64748b;">AI Guidance: </span>
+                            <strong style="color:{rec_color};">{rec_action}</strong>
+                            {f' <span style="color:#64748b; margin-left:8px;">• Note: {h["notes"]}</span>' if h["notes"] else ''}
+                        </div>
+                    </div>
+                </div>
+                """)
+
+                # Action Controls Row for this holding
+                col_act1, col_act2, col_act3 = st.columns([1.5, 1.5, 4])
+                with col_act1:
+                    with st.popover(f"💰 Sell / Take Profit ({sym})", use_container_width=True):
+                        st.markdown(f"<div style='font-size:13px; font-weight:800; color:#ffb74d;'>Sell Shares of {sym}</div>", unsafe_allow_html=True)
+                        st.markdown(f"<div style='font-size:11px; color:#94a3b8; margin-bottom:8px;'>You currently own <strong>{shares:,}</strong> shares @ Buy Price ৳ {buy_p:,.2f}</div>", unsafe_allow_html=True)
+                        
+                        sell_qty = st.number_input(f"Quantity to Sell ({sym})", min_value=1, max_value=shares, value=shares, step=10, key=f"sell_qty_{h['id']}")
+                        sell_px = st.number_input(f"Sell Price (BDT)", min_value=1.0, max_value=20000.0, value=ltp, step=0.50, key=f"sell_px_{h['id']}")
+                        
+                        est_proceeds = sell_qty * sell_px
+                        est_pnl = est_proceeds - (sell_qty * buy_p)
+                        est_pnl_pct = ((sell_px - buy_p) / max(0.01, buy_p)) * 100
+                        est_pnl_col = "#00e676" if est_pnl >= 0 else "#ff5252"
+                        est_pnl_sign = "+" if est_pnl >= 0 else ""
+
+                        render_html(f"""
+                        <div style="background:#14161e; border:1px solid #232734; border-radius:8px; padding:8px 12px; margin:10px 0;">
+                            <div style="display:flex; justify-content:space-between; font-size:11.5px; margin-bottom:4px;">
+                                <span style="color:#94a3b8;">Expected Cash Return:</span>
+                                <span style="color:#ffffff; font-weight:700; font-family:'JetBrains Mono';">৳ {est_proceeds:,.2f}</span>
+                            </div>
+                            <div style="display:flex; justify-content:space-between; font-size:11.5px;">
+                                <span style="color:#94a3b8;">Realized Profit / Loss:</span>
+                                <span style="color:{est_pnl_col}; font-weight:800; font-family:'JetBrains Mono';">{est_pnl_sign}৳ {est_pnl:,.2f} ({est_pnl_sign}{est_pnl_pct:.2f}%)</span>
+                            </div>
+                        </div>
+                        """)
+
+                        if st.button("Confirm Sale & Realize P&L", type="primary", key=f"conf_sell_{h['id']}", use_container_width=True):
+                            res_sell = memory_store.sell_holding(
+                                user_email=user_email_for_pnl,
+                                symbol=sym,
+                                shares_to_sell=sell_qty,
+                                sell_price=sell_px
+                            )
+                            if res_sell.get("success"):
+                                st.success(f"Sold {sell_qty:,} shares of {sym} @ ৳ {sell_px:,.2f}! Realized P&L: ৳ {res_sell['realized_pnl']:+,.2f}")
+                                st.rerun()
+                            else:
+                                st.error(res_sell.get("error", "Failed to execute sale."))
+                
+                with col_act2:
+                    if st.button(f"🗑️ Delete Row", key=f"del_h_{h['id']}", use_container_width=True):
+                        memory_store.delete_holding(user_email=user_email_for_pnl, holding_id=h["id"])
+                        st.info(f"Removed {sym} from tracking list.")
+                        st.rerun()
+
+                st.markdown("<div style='margin-bottom:16px;'></div>", unsafe_allow_html=True)
+
+            # Portfolio Visual Charts
+            st.divider()
+            st.markdown("### 📊 Visual Profit & Loss Breakdown")
+            col_ch1, col_ch2 = st.columns(2)
+            
+            with col_ch1:
+                # Allocation Donut Chart
+                chart_df = pd.DataFrame([{"Symbol": h["symbol"], "Current Value": h["current_value_bdt"]} for h in pnl_summary["enriched_holdings"]])
+                fig_alloc = px.pie(
+                    chart_df,
+                    names="Symbol",
+                    values="Current Value",
+                    hole=0.45,
+                    title="Portfolio Asset Distribution",
+                    color_discrete_sequence=["#00e676", "#00b0ff", "#ffb74d", "#b388ff", "#ff5252", "#ffd54f"]
+                )
+                fig_alloc.update_layout(
+                    paper_bgcolor="#16171b",
+                    plot_bgcolor="#16171b",
+                    font=dict(color="#cbd5e1", family="Plus Jakarta Sans"),
+                    margin=dict(t=40, b=20, l=20, r=20),
+                    showlegend=True
+                )
+                st.plotly_chart(fig_alloc, use_container_width=True)
+
+            with col_ch2:
+                # Profit / Loss Bar Chart
+                pnl_bar_df = pd.DataFrame([{
+                    "Symbol": h["symbol"],
+                    "P&L (BDT)": h["pnl_bdt"],
+                    "Return (%)": h["pnl_pct"],
+                    "Type": "Profit 🟢" if h["pnl_bdt"] >= 0 else "Loss 🔴"
+                } for h in pnl_summary["enriched_holdings"]])
+                
+                fig_bar = px.bar(
+                    pnl_bar_df,
+                    x="Symbol",
+                    y="P&L (BDT)",
+                    color="Type",
+                    color_discrete_map={"Profit 🟢": "#00e676", "Loss 🔴": "#ff5252"},
+                    title="Net Profit (+) / Loss (-) in BDT per Stock",
+                    text="Return (%)"
+                )
+                fig_bar.update_traces(texttemplate='%{text:+.2f}%', textposition='outside')
+                fig_bar.update_layout(
+                    paper_bgcolor="#16171b",
+                    plot_bgcolor="#16171b",
+                    font=dict(color="#cbd5e1", family="Plus Jakarta Sans"),
+                    yaxis=dict(gridcolor="#242731", zerolinecolor="#475569"),
+                    xaxis=dict(gridcolor="#242731"),
+                    margin=dict(t=40, b=20, l=20, r=20)
+                )
+                st.plotly_chart(fig_bar, use_container_width=True)
+
+        else:
+            st.info("No active holdings found in your portfolio. Click '+ Add / Buy New Stock to Track' above to start tracking your profits and losses!")
+
+    # =========================================================================
+    # TAB 2: WHICH SHARES TO BUY (AI RECOMMENDATIONS)
+    # =========================================================================
+    with tab_buy_shares:
+        st.markdown("### 🟢 Top High-Conviction Shares to BUY (ক্রয়যোগ্য শেয়ার)")
+        st.caption("AI-screened fundamentally sound bluechips and growth stocks with strong operating cash flows, low debt, high dividend yields, and favorable risk-to-reward ratios.")
+
+        for b in signals_data["buy_signals"]:
+            sym = b["symbol"]
+            name = b["name"]
+            ltp = b["ltp"]
+            target = b["target_price"]
+            stop = b["stop_loss"]
+            pot_pct = b["profit_potential_pct"]
+            pot_bdt = b["profit_potential_bdt"]
+            risk_pct = b["risk_loss_pct"]
+            conf = b["confidence"]
+
+            render_html(f"""
+            <div class="mm-card" style="border-left: 5px solid #00e676; padding: 20px; margin-bottom: 16px; background: #171a22; border-radius: 14px; box-shadow: 0 4px 18px rgba(0,0,0,0.3);">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px;">
+                    <div>
+                        <div style="display:flex; align-items:center; gap:8px;">
+                            <span style="font-family:'Outfit', sans-serif; font-size:20px; font-weight:900; color:#ffffff;">{sym}</span>
+                            <span class="mm-pill pill-green" style="font-weight:800; font-size:11px;">{b['action_bn']}</span>
+                            <span class="mm-pill" style="background:#202430; color:#94a3b8; font-size:11px;">{b['sector']}</span>
+                            <span class="mm-pill pill-green" style="font-size:10px;">Category {b['category']}</span>
+                        </div>
+                        <div style="font-size:13px; color:#94a3b8; margin-top:2px;">{name}</div>
+                    </div>
+                    <div style="text-align:right;">
+                        <div style="font-size:11px; color:#64748b; font-weight:700; text-transform:uppercase;">AI Confidence</div>
+                        <div style="font-size:18px; font-weight:900; color:#00e676; font-family:'JetBrains Mono';">
+                            {conf}% Conviction
+                        </div>
+                    </div>
+                </div>
+
+                <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap:12px; margin-top:16px; padding:12px 14px; background:#12141a; border:1px solid #232734; border-radius:10px;">
+                    <div>
+                        <div style="font-size:10.5px; color:#64748b; font-weight:700; text-transform:uppercase;">Current Price (LTP)</div>
+                        <div style="font-size:17px; font-weight:900; color:#ffffff; font-family:'JetBrains Mono'; margin-top:2px;">
+                            ৳ {ltp:,.2f}
+                        </div>
+                    </div>
+                    <div>
+                        <div style="font-size:10.5px; color:#64748b; font-weight:700; text-transform:uppercase;">Target Selling Price</div>
+                        <div style="font-size:17px; font-weight:900; color:#4ade80; font-family:'JetBrains Mono'; margin-top:2px;">
+                            ৳ {target:,.2f}
+                        </div>
+                    </div>
+                    <div style="background: rgba(0, 230, 118, 0.12); border:1px solid rgba(0, 230, 118, 0.3); border-radius:8px; padding:4px 10px;">
+                        <div style="font-size:10.5px; color:#00e676; font-weight:800; text-transform:uppercase;">Expected Profit Potential</div>
+                        <div style="font-size:17px; font-weight:900; color:#00e676; font-family:'JetBrains Mono'; margin-top:1px;">
+                            +{pot_pct:.1f}% (+৳ {pot_bdt:,.2f})
+                        </div>
+                    </div>
+                    <div>
+                        <div style="font-size:10.5px; color:#64748b; font-weight:700; text-transform:uppercase;">Stop-Loss Protection</div>
+                        <div style="font-size:17px; font-weight:900; color:#ff7043; font-family:'JetBrains Mono'; margin-top:2px;">
+                            ৳ {stop:,.2f} <span style="font-size:11px; color:#94a3b8;">(-{risk_pct:.1f}%)</span>
+                        </div>
+                    </div>
+                    <div>
+                        <div style="font-size:10.5px; color:#64748b; font-weight:700; text-transform:uppercase;">Investment Horizon</div>
+                        <div style="font-size:13px; font-weight:700; color:#cbd5e1; margin-top:4px;">
+                            {b['horizon']}
+                        </div>
+                    </div>
+                </div>
+
+                <div style="margin-top:14px; font-size:13px; line-height:1.5;">
+                    <div style="color:#e2e8f0; font-weight:600;">
+                        💡 <strong>Why Buy (কেন কিনবেন):</strong> {b['catalyst']}
+                    </div>
+                    <div style="color:#00e676; font-size:12px; margin-top:4px;">
+                        🇧🇩 বাংলা: {b['catalyst_bn']}
+                    </div>
+                    <div style="font-size:11.5px; color:#94a3b8; margin-top:6px;">
+                        🔍 Valuation Context: {b['upside_reason']} • Risk Rating: <strong style="color:#00e676;">{b['risk_level']}</strong>
+                    </div>
                 </div>
             </div>
-            <div style="margin-top:14px; padding:12px 16px; background:rgba(0,0,0,0.3); border-radius:10px; border:1px solid #282c39;">
-                <div style="font-size:14px; color:#f1f5f9; line-height:1.55; margin-bottom:6px;">
-                    <strong style="color:#ffffff;">Thesis (EN):</strong> {decision.get('summary_en', 'Multi-agent analysis generated.')}
+            """)
+
+            # Quick Buy Trigger
+            col_b_act1, col_b_act2 = st.columns([1.8, 5])
+            with col_b_act1:
+                with st.popover(f"⚡ Buy {sym} & Add to Portfolio", use_container_width=True):
+                    st.markdown(f"<div style='font-size:13px; font-weight:800; color:#00e676;'>Simulate Purchase of {sym}</div>", unsafe_allow_html=True)
+                    q_shares = st.number_input(f"Quantity of {sym}", min_value=1, max_value=100000, value=200, step=50, key=f"q_buy_sh_{sym}")
+                    q_price = st.number_input(f"Buy Price @ LTP", min_value=1.0, max_value=20000.0, value=ltp, step=0.50, key=f"q_buy_px_{sym}")
+                    
+                    if st.button(f"Confirm Buy ({sym})", type="primary", key=f"q_conf_buy_{sym}", use_container_width=True):
+                        res_qb = memory_store.add_or_update_holding(
+                            user_email=user_email_for_pnl,
+                            symbol=sym,
+                            shares=q_shares,
+                            buy_price=q_price,
+                            notes=f"AI High-Conviction Buy Signal (Target: ৳ {target})"
+                        )
+                        if res_qb.get("success"):
+                            st.success(f"Added {q_shares:,} shares of {sym} to your live portfolio!")
+                            st.rerun()
+            st.markdown("<div style='margin-bottom:12px;'></div>", unsafe_allow_html=True)
+
+    # =========================================================================
+    # TAB 3: WHICH SHARES TO SELL / AVOID
+    # =========================================================================
+    with tab_sell_shares:
+        st.markdown("### 🔴 Shares to SELL, REDUCE or AVOID (বিক্রি / সতর্ক সংকেত)")
+        st.caption("AI-screened stocks with excessive valuation multiples, negative cash flows, regulatory floor price lock dangers, or syndicate pump-and-dump warnings.")
+
+        for s in signals_data["sell_signals"]:
+            sym = s["symbol"]
+            name = s["name"]
+            ltp = s["ltp"]
+            target = s["target_price"]
+            stop = s["stop_loss"]
+            down_pct = s["profit_potential_pct"]
+            conf = s["confidence"]
+
+            render_html(f"""
+            <div class="mm-card" style="border-left: 5px solid #ff5252; padding: 20px; margin-bottom: 16px; background: #171a22; border-radius: 14px; box-shadow: 0 4px 18px rgba(0,0,0,0.3);">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px;">
+                    <div>
+                        <div style="display:flex; align-items:center; gap:8px;">
+                            <span style="font-family:'Outfit', sans-serif; font-size:20px; font-weight:900; color:#ffffff;">{sym}</span>
+                            <span class="mm-pill pill-red" style="font-weight:800; font-size:11px;">{s['action_bn']}</span>
+                            <span class="mm-pill" style="background:#202430; color:#94a3b8; font-size:11px;">{s['sector']}</span>
+                            <span class="mm-pill pill-amber" style="font-size:10px;">Category {s['category']}</span>
+                        </div>
+                        <div style="font-size:13px; color:#94a3b8; margin-top:2px;">{name}</div>
+                    </div>
+                    <div style="text-align:right;">
+                        <div style="font-size:11px; color:#64748b; font-weight:700; text-transform:uppercase;">Risk Warning Level</div>
+                        <div style="font-size:18px; font-weight:900; color:#ff5252; font-family:'JetBrains Mono';">
+                            {conf}% Risk Index
+                        </div>
+                    </div>
                 </div>
-                <div style="font-size:13.5px; color:#00e676; line-height:1.55;">
-                    <strong style="color:#00e676;">সিদ্ধান্ত (বাংলা):</strong> {decision.get('summary_bn', 'বিশ্লেষণ সম্পন্ন হয়েছে।')}
+
+                <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap:12px; margin-top:16px; padding:12px 14px; background:#12141a; border:1px solid #232734; border-radius:10px;">
+                    <div>
+                        <div style="font-size:10.5px; color:#64748b; font-weight:700; text-transform:uppercase;">Current Price (LTP)</div>
+                        <div style="font-size:17px; font-weight:900; color:#ffffff; font-family:'JetBrains Mono'; margin-top:2px;">
+                            ৳ {ltp:,.2f}
+                        </div>
+                    </div>
+                    <div>
+                        <div style="font-size:10.5px; color:#64748b; font-weight:700; text-transform:uppercase;">Downside Risk Price</div>
+                        <div style="font-size:17px; font-weight:900; color:#ff5252; font-family:'JetBrains Mono'; margin-top:2px;">
+                            ৳ {target:,.2f}
+                        </div>
+                    </div>
+                    <div style="background: rgba(255, 82, 82, 0.12); border:1px solid rgba(255, 82, 82, 0.3); border-radius:8px; padding:4px 10px;">
+                        <div style="font-size:10.5px; color:#ff5252; font-weight:800; text-transform:uppercase;">Potential Downside</div>
+                        <div style="font-size:17px; font-weight:900; color:#ff5252; font-family:'JetBrains Mono'; margin-top:1px;">
+                            -{down_pct:.1f}% Loss Risk
+                        </div>
+                    </div>
+                    <div>
+                        <div style="font-size:10.5px; color:#64748b; font-weight:700; text-transform:uppercase;">Recommended Stop-Loss</div>
+                        <div style="font-size:17px; font-weight:900; color:#ffb74d; font-family:'JetBrains Mono'; margin-top:2px;">
+                            ৳ {stop:,.2f}
+                        </div>
+                    </div>
+                </div>
+
+                <div style="margin-top:14px; font-size:13px; line-height:1.5;">
+                    <div style="color:#ff8a80; font-weight:600;">
+                        ⚠️ <strong>Why Sell / Avoid (কেন বিক্রি করবেন বা এড়িয়ে চলবেন):</strong> {s['catalyst']}
+                    </div>
+                    <div style="color:#ff5252; font-size:12px; margin-top:4px;">
+                        🇧🇩 বাংলা: {s['catalyst_bn']}
+                    </div>
+                    <div style="font-size:11.5px; color:#94a3b8; margin-top:6px;">
+                        ⚠️ Risk Breakdown: {s['upside_reason']} • Classification: <strong style="color:#ff5252;">{s['risk_level']}</strong>
+                    </div>
+                </div>
+            </div>
+            """)
+
+    # =========================================================================
+    # TAB 4: BEGINNER'S GUIDE TO PROFIT & LOSS (P&L)
+    # =========================================================================
+    with tab_pnl_guide:
+        st.markdown("### 💡 Beginner's Guide: How Profit & Loss Works in Bangladesh Stock Market")
+        st.caption("A simple, clear guide explaining how buying and selling shares generates profit or loss, and how to protect your capital on the Dhaka Stock Exchange.")
+
+        render_html("""
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap:16px; margin-top:14px;">
+            <div class="mm-card" style="border-left: 4px solid #00e676; background:#161922; padding:16px;">
+                <div style="font-size:15px; font-weight:800; color:#00e676; margin-bottom:6px;">🟢 1. When do you make Profit? (কখন লাভ হয়?)</div>
+                <div style="font-size:12.5px; color:#cbd5e1; line-height:1.5;">
+                    You make a profit whenever the <strong>Current Market Price (LTP)</strong> is <strong>higher</strong> than the price you bought the share for.<br><br>
+                    <span style="font-family:'JetBrains Mono'; color:#00e676; font-size:12px; background:#0e2017; padding:4px 8px; border-radius:4px;">
+                        Profit = (Current Price - Buy Price) × Number of Shares
+                    </span><br><br>
+                    <em>Example:</em> If you buy 100 shares of SQURPHARMA at ৳ 200 and the price rises to ৳ 220, your profit is <strong>৳ 2,000 (+10.0%)</strong>.
+                </div>
+            </div>
+
+            <div class="mm-card" style="border-left: 4px solid #ff5252; background:#161922; padding:16px;">
+                <div style="font-size:15px; font-weight:800; color:#ff5252; margin-bottom:6px;">🔴 2. When do you make a Loss? (কখন ক্ষতি বা লোকসান হয়?)</div>
+                <div style="font-size:12.5px; color:#cbd5e1; line-height:1.5;">
+                    You incur a loss when the <strong>Current Market Price (LTP)</strong> falls <strong>below</strong> your purchase price.<br><br>
+                    <span style="font-family:'JetBrains Mono'; color:#ff5252; font-size:12px; background:#241113; padding:4px 8px; border-radius:4px;">
+                        Loss = (Current Price - Buy Price) × Number of Shares
+                    </span><br><br>
+                    <em>Example:</em> If you buy 100 shares of a stock at ৳ 30 and it falls to ৳ 25, your loss is <strong>-৳ 500 (-16.67%)</strong>.
+                </div>
+            </div>
+
+            <div class="mm-card" style="border-left: 4px solid #00b0ff; background:#161922; padding:16px;">
+                <div style="font-size:15px; font-weight:800; color:#00b0ff; margin-bottom:6px;">📄 3. Unrealized vs Realized P&L (কাগুজে লাভ বনাম প্রকৃত লাভ)</div>
+                <div style="font-size:12.5px; color:#cbd5e1; line-height:1.5;">
+                    • <strong>Unrealized P&L (কাগুজে লাভ/ক্ষতি):</strong> Profit or loss while you still hold the shares in your portfolio. It changes daily with market prices.<br>
+                    • <strong>Realized P&L (প্রকৃত নগদ লাভ/ক্ষতি):</strong> The actual profit or loss you lock in as cash when you click <strong>Sell</strong>.
+                </div>
+            </div>
+
+            <div class="mm-card" style="border-left: 4px solid #ffb74d; background:#161922; padding:16px;">
+                <div style="font-size:15px; font-weight:800; color:#ffb74d; margin-bottom:6px;">🛡️ 4. How Stop-Loss Protects You (স্টপ-লস কীভাবে মূলধন রক্ষা করে)</div>
+                <div style="font-size:12.5px; color:#cbd5e1; line-height:1.5;">
+                    A <strong>Stop-Loss</strong> is a predefined safety exit price. If a stock falls to your stop-loss level (e.g. -5%), you sell to prevent a larger 20% or 40% loss, especially near DSE floor price zones.
                 </div>
             </div>
         </div>
         """)
-
-        # =========================================================================
-        # 3. PIPELINE SUMMARY RIBBON & REAL-TIME CONTROLLER
-        # =========================================================================
-        p_c1, p_c2, p_c3, p_c4 = st.columns(4)
-        p_c1.metric("Pipeline Status", "12 / 12 COMPLETED", "100% Verified")
-        p_c2.metric("Active Instrument", active_ticker, f"LTP: ৳ {ltp_val:.2f} (Cat {profile.get('category', 'A')})")
-        p_c3.metric("Institutional Stance", action, f"{confidence:.1f}% Confidence")
-        p_c4.metric("Market & Macro Climate", trend.get('market_regime', 'EXPANSION'), f"Repo: {macro.get('repo_rate_pct', 10.0)}% | CPI: {macro.get('cpi_inflation_pct', 9.85)}%")
-        
-        st.write("")
-        
-        # Interactive Live Re-Run Progress Simulator
-        col_run1, col_run2 = st.columns([1.6, 3.4])
-        with col_run1:
-            if st.button("⚡ Re-Run Step-by-Step Live Execution", type="primary", key="pipeline_rerun_btn", use_container_width=True):
-                progress_bar = st.progress(0, text="Initializing Multi-Agent LangGraph Pipeline...")
-                step_descriptions = [
-                    (8, "📊 Step 1: MarketDataAgent ingesting real-time prices & 90-day OHLCV..."),
-                    (16, "📊 Step 2: MarketTrendAgent analyzing DSEX index & market breadth..."),
-                    (25, "🏦 Step 3: MacroEconomicAgent evaluating inflation, repo rate & FX reserves..."),
-                    (35, "📑 Step 4: FundamentalAgent auditing quarterly EPS, NAV & NOCFPS cash flow..."),
-                    (45, "📈 Step 5: TechnicalAgent calculating RSI, MACD & EMA Ribbon..."),
-                    (55, "🇧🇩 Step 6: BanglaSentimentAgent scanning media headlines & rumors..."),
-                    (65, "🕵️ Step 7: ManipulationHunter auditing Sponsor holdings & pump traps..."),
-                    (75, "⚔️ Step 8: Bull vs Bear debating catalysts & downside risks..."),
-                    (83, "🛡️ Step 9: RiskAgent enforcing floor buffer & position sizing..."),
-                    (90, "🎯 Step 10: Supervisor CIO synthesizing multi-factor verdict..."),
-                    (95, "⚡ Step 11: BacktestAgent simulating order fill & CAGR metrics..."),
-                    (100, "🧠 Step 12: LearningAgent persisting reflection in SQLite memory store...")
-                ]
-                import time
-                for pct, text in step_descriptions:
-                    time.sleep(0.08)
-                    progress_bar.progress(pct, text=text)
-                st.success("✅ 12-Agent Multi-Agent Pipeline Execution Completed Successfully!")
-                st.rerun()
-        
-        with col_run2:
-            st.info("💡 **How it works:** All 12 agents execute sequentially across state, passing macro, technical, fundamental, and governance intelligence to the Chief Investment Officer.")
-            
-        st.markdown("#### 🧭 Step-by-Step Sequential Agent Execution (12 Active Agents):")
-        
-        steps_data = [
-            {
-                "num": "01",
-                "icon": "📊",
-                "name": "Market Data & DSE Scraper Agent",
-                "tool": "DSELiveScraperTool + HistoricalOHLCV",
-                "why": "Ingests real-time trading price (LTP), historical OHLCV candles, and category baseline from dsebd.org to set the foundational market context.",
-                "summary": f"Ingested 90-day OHLCV for {active_ticker}. Current LTP: ৳ {ltp_val:.2f}, Category: {profile.get('category', 'A')}, Floor Price: ৳ {risk.get('floor_price', 0.0):.2f}.",
-                "payload": {"ltp": ltp_val, "category": profile.get("category", "A"), "floor_price": risk.get("floor_price", 0.0), "data_points": 90}
-            },
-            {
-                "num": "02",
-                "icon": "📊",
-                "name": "Market Trend & DSEX Breadth Agent",
-                "tool": "DSEMarketOverviewTool + BreadthEngine",
-                "why": "Analyzes overall DSE market conditions, including DSEX/DS30 index trends, advancing vs declining issue breadth, and aggregate turnover volume.",
-                "summary": f"Market Regime: {trend.get('market_regime', 'RANGE-BOUND CONSOLIDATION')}. DSEX: {trend.get('dsex_index', 5640.09):,.2f} ({trend.get('dsex_change_pct', 0.0):+.2f}%), Turnover: ৳ {trend.get('total_turnover_bdt_crore', 506.7):.1f} Cr, Breadth: {trend.get('market_breadth_ratio', 1.15)}:1.",
-                "payload": trend
-            },
-            {
-                "num": "03",
-                "icon": "🏦",
-                "name": "Macro-Economic & Monetary Policy Agent",
-                "tool": "BangladeshMacroTool + TransmissionModel",
-                "why": "Examines Bangladesh inflation (CPI), policy/repo interest rates, USD/BDT exchange rates, forex reserves, and sector transmission impact.",
-                "summary": f"Inflation: {macro.get('cpi_inflation_pct', 9.85)}%, Repo Rate: {macro.get('repo_rate_pct', 10.0)}%, USD/BDT: ৳ {macro.get('usd_bdt_rate', 120.25)}, Sector Rating: {macro.get('sector_impact_rating', 'FAVORABLE')}.",
-                "payload": macro
-            },
-            {
-                "num": "04",
-                "icon": "📑",
-                "name": "Fundamental & Corporate Disclosure Auditor",
-                "tool": "DSECorporateDisclosureTool + CashFlowAuditor",
-                "why": "Audits annual EPS and NAV while performing the Paper Profit Check (NOCFPS operating cash flow vs reported profits) to ensure earnings quality.",
-                "summary": f"EPS: ৳ {fund.get('eps_annual', 'N/A')}, NAV: ৳ {fund.get('nav_per_share', 'N/A')}, P/E: {fund.get('p_e_ratio', 'N/A')}x. Health Score: {fund_score:.1f}/100 ({'Clean Cash Flow' if not fund.get('is_paper_profit_warning') else 'Paper Profit Warning'}).",
-                "payload": {"eps_annual": fund.get("eps_annual"), "nav_per_share": fund.get("nav_per_share"), "p_e_ratio": fund.get("p_e_ratio"), "health_score": fund_score}
-            },
-            {
-                "num": "05",
-                "icon": "📈",
-                "name": "Technical & Quant Momentum Agent",
-                "tool": "PythonQuantTool + IndicatorEngine",
-                "why": "Computes quantitative momentum oscillators (RSI, MACD, 20/50/200 EMAs, Bollinger Bands) to detect price breakouts and trend direction.",
-                "summary": f"RSI (14): {tech.get('rsi', 50.0)}, MACD: {tech.get('macd', 0.0):.2f}, Tech Momentum Score: {tech_score:.1f}/100. Stance: {tech.get('recommendation', 'HOLD')}.",
-                "payload": {"rsi": tech.get("rsi"), "macd": tech.get("macd"), "tech_score": tech_score, "recommendation": tech.get("recommendation")}
-            },
-            {
-                "num": "06",
-                "icon": "🇧🇩",
-                "name": "Bangla NLP & Retail Sentiment Agent",
-                "tool": "BanglaNewsCrawlerTool + RumorClassifier",
-                "why": "Parses financial media (Prothom Alo, Bonik Barta, Financial Express) and scans retail social chatter for rumor keywords to score investor psychology.",
-                "summary": f"Market Sentiment: {sent.get('sentiment_en', 'NEUTRAL')} (Score: {sent.get('aggregated_sentiment_score', 0.0):+.2f}), Rumor & Hype Risk: {sent.get('rumor_risk_pct', 0.0):.1f}%.",
-                "payload": {"sentiment_en": sent.get("sentiment_en"), "score": sent.get("aggregated_sentiment_score"), "rumor_risk_pct": sent.get("rumor_risk_pct")}
-            },
-            {
-                "num": "07",
-                "icon": "🕵️",
-                "name": "Insider & Manipulation Hunter Agent",
-                "tool": "InsiderTrackerTool + AnomalyDetector",
-                "why": "Enforces BSEC 30% statutory sponsor holding minimums and screens for low-float circular trading anomalies and Z-category pump traps.",
-                "summary": f"Sponsor Holding: {manip.get('sponsor_director_pct', 0.0)}% (BSEC 30% check passed), Manipulation Risk Level: {manip.get('risk_level', 'LOW')} ({manip.get('manipulation_risk_score', 15.0)}/100).",
-                "payload": {"sponsor_director_pct": manip.get("sponsor_director_pct"), "manipulation_risk_score": manip.get("manipulation_risk_score"), "risk_level": manip.get("risk_level")}
-            },
-            {
-                "num": "08",
-                "icon": "⚔️",
-                "name": "Bull vs. Bear Adversarial Debate Agent",
-                "tool": "DebateArenaTool + DialecticalModel",
-                "why": "Pitches growth catalysts against downside liquidity risks in an adversarial debate, preventing confirmation bias before finalizing the strategy.",
-                "summary": f"🐂 Bull Upside: +{bull.get('target_upside_pct', 14.5)}% vs. 🐻 Bear Downside: -{bear.get('downside_risk_pct', 8.0)}%. Transcript recorded with {len(debate)} dialectical exchanges.",
-                "payload": {"bull_thesis": bull, "bear_thesis": bear, "transcript_count": len(debate)}
-            },
-            {
-                "num": "09",
-                "icon": "🛡️",
-                "name": "Risk & Margin Compliance Agent",
-                "tool": "RiskCalculatorTool + MarginCallSimulator",
-                "why": "Calculates dynamic position sizing, enforces DSE margin ratio limits (1:0.5/1:1), models liquidity lock-in risks, and places stop-loss levels.",
-                "summary": f"Position Size: {risk.get('recommended_allocation_pct', 10)}% (৳ {risk.get('recommended_capital_bdt', 0.0):,.0f}), Stop-Loss: ৳ {risk.get('stop_loss_price', 0.0):.2f}, Risk-Reward: {risk.get('risk_reward_ratio', 2.0)}:1.",
-                "payload": {"allocation_pct": risk.get("recommended_allocation_pct"), "capital_bdt": risk.get("recommended_capital_bdt"), "stop_loss": risk.get("stop_loss_price"), "target_1": risk.get("target_price_1")}
-            },
-            {
-                "num": "10",
-                "icon": "🎯",
-                "name": "Supervisor CIO Decision Synthesizer",
-                "tool": "DecisionSynthesizer + BilingualModel",
-                "why": "Evaluates the weighted multi-factor matrix, adjudicates the debate, and constructs an institutional decision with bilingual English & Bengali summaries.",
-                "summary": f"Final Verdict: {action} ({confidence:.1f}% Confidence). Target 1: ৳ {risk.get('target_price_1', 0.0):.2f}, Stop-Loss: ৳ {risk.get('stop_loss_price', 0.0):.2f}.",
-                "payload": {"action": action, "confidence_score": confidence, "summary_en": decision.get("summary_en"), "summary_bn": decision.get("summary_bn")}
-            },
-            {
-                "num": "11",
-                "icon": "⚡",
-                "name": "Backtesting & Execution Engine Agent",
-                "tool": "BacktesterTool + SimulationExecutor",
-                "why": "Simulates trade execution accounting for DSE 0.4% brokerage commission and projects 90-day win-rate, CAGR, and drawdown statistics.",
-                "summary": f"Simulated order filled: {action} {risk.get('recommended_shares', 0):,} shares @ ৳ {ltp_val:.2f}. Projected 90-day Win Rate: {backtest.get('simulated_90d_win_rate_pct', 71.4)}%, Expected CAGR: {backtest.get('expected_cagr_pct', 24.6)}%.",
-                "payload": backtest
-            },
-            {
-                "num": "12",
-                "icon": "🧠",
-                "name": "Learning & Persistent Memory Agent",
-                "tool": "MemoryStoreTool + SQLiteDatabase",
-                "why": "Extracts key lesson reflections and stores post-mortem analytics in SQLite & JSON databases to improve subsequent analysis sessions.",
-                "summary": f"Post-mortem reflection saved to persistent SQLite (market_memory.db) and memory_store.json. Total session analyses persisted: {memory_store.get_all_memory().get('total_analyses_conducted', 1)}.",
-                "payload": {"memory_persisted": True, "database": "market_memory.db", "total_records": memory_store.get_all_memory().get("total_analyses_conducted", 1)}
-            }
-        ]
-        
-        for step in steps_data:
-            render_html(f"""
-            <div class="pipeline-step-card">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                    <div style="display:flex; align-items:center;">
-                        <span class="step-num-badge">STEP {step['num']}</span>
-                        <span class="step-agent-title">{step['icon']} {step['name']}</span>
-                    </div>
-                    <div style="display:flex; align-items:center; gap:8px;">
-                        <span style="font-size:11px; color:#64748b; font-family:'JetBrains Mono';">🛠️ {step['tool']}</span>
-                        <span class="step-status-pill">✅ COMPLETED</span>
-                    </div>
-                </div>
-                <div class="step-why-box">
-                    <strong>🎯 Why this agent ran:</strong> {step['why']}
-                </div>
-                <div style="font-size:13px; color:#f1f5f9; margin-top:6px; line-height:1.4;">
-                    <strong>Output Summary:</strong> {step['summary']}
-                </div>
-            </div>
-            """)
-            with st.expander(f"🔍 Inspect Step {step['num']} State Payload (JSON Data)", expanded=False):
-                st.json(step["payload"])
-                
-        st.markdown("#### 📜 Live Raw Log Trace:")
-        for log_line in state.get("execution_logs", []):
-            st.code(log_line, language="bash")
-
-    # TAB 6: HITL EXECUTION GATE
-    with tab_hitl:
-        st.markdown("### 🛑 Human-in-the-Loop Execution Gate")
-        st.info(f"Recommended Order: **{action}** for **৳ {risk.get('recommended_capital_bdt', 0.0):,.0f}** ({risk.get('recommended_shares', 0):,} shares @ ৳ {ltp_val:.2f})")
-        
-        col_h1, col_h2 = st.columns(2)
-        with col_h1:
-            hitl_decision = st.radio("Execution Command:", ["Approve Recommended Allocation", "Adjust Capital Size", "Cancel / Reject"])
-        with col_h2:
-            if hitl_decision == "Adjust Capital Size":
-                adj_cap = st.slider("Adjusted Capital (BDT)", 10000.0, float(portfolio_capital), float(risk.get('recommended_capital_bdt') or 50000.0), step=10000.0)
-        
-        if st.button("Confirm & Dispatch Execution", type="primary"):
-            if user:
-                memory_store.log_user_activity(
-                    user_email=user["email"],
-                    action_type="Trade Execution",
-                    target_ticker=active_ticker,
-                    action_title=f"Order Dispatched: {action} {active_ticker}",
-                    details=f"Kelly sizing: {risk.get('recommended_shares', 0)} shares @ ৳ {ltp_val:.2f}. Capital: ৳ {portfolio_capital:,.0f}",
-                    result_verdict="ORDER DISPATCHED",
-                    capital_allocated=float(portfolio_capital),
-                    status="APPROVED"
-                )
-            st.success(f"✅ Trade Dispatched! Order filled for {active_ticker}.")
-            st.balloons()
-
-        st.divider()
-        st.markdown("#### ⚡ 90-Day Backtesting Engine Metrics")
-        col_bt1, col_bt2, col_bt3, col_bt4 = st.columns(4)
-        col_bt1.metric("Simulated Win Rate", f"{backtest.get('simulated_90d_win_rate_pct', 70.0)}%")
-        col_bt2.metric("Profit Factor", f"{backtest.get('simulated_profit_factor', 2.0)}x")
-        col_bt3.metric("Max Drawdown", f"{backtest.get('max_drawdown_pct', 5.0)}%")
-        col_bt4.metric("Expected CAGR", f"{backtest.get('expected_cagr_pct', 20.0)}%")
-
-    # TAB 7: MEMORY STORE
-    with tab_memory:
-        st.markdown("### 🧠 Persistent Long-Term Memory Explorer")
-        mem_all = memory_store.get_all_memory()
-        col_m1, col_m2 = st.columns(2)
-        col_m1.metric("Analyses Persisted", mem_all.get("total_analyses_conducted", 0))
-        col_m2.metric("Format", "SQLite + JSON Flat-File")
-        
-        st.markdown("#### 📜 Core Institutional Trading Rules:")
-        for rule in mem_all.get("institutional_rules", []):
-            st.markdown(f"- 📌 {rule}")
-
-        st.markdown("#### 📜 Multi-Agent Workforce Execution Logs:")
-        for l in state.get("execution_logs", []):
-            st.code(l, language="bash")
-
-elif selected_view in ["Dividend Insights", "💎 Dividend Insights"]:
-    render_html(f"""
-    <div style="margin-bottom: 20px;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-            <div>
-                <h2 style='margin:0; font-family:"Outfit", sans-serif; font-size:24px; font-weight:800; color:#f8fafc; letter-spacing:-0.5px;'>
-                    💎 Institutional Dividend & Cash Flow Screener
-                </h2>
-                <div style="font-size:12px; color:#64748b; margin-top:2px;">
-                    Dhaka Stock Exchange (DSE) yield sustainability, payout ratios, and NOCFPS operating cash flow backing.
-                </div>
-            </div>
-            <span class="live-beacon">
-                <span class="beacon-dot"></span>
-                <span>DSE YIELD SCANNER</span>
-            </span>
-        </div>
-    </div>
-    """)
-
-    col_d1, col_d2, col_d3, col_d4 = st.columns(4)
-    with col_d1:
-        st.metric("Top Dividend Yield Stock", "BATBC (5.50%)", "Food & Allied Sector")
-    with col_d2:
-        st.metric("Avg DSE Dividend Yield", "3.85%", "Blue-Chip DS30")
-    with col_d3:
-        st.metric("Cash Flow Backed Ratio", "82.4%", "Clean NOCFPS / EPS")
-    with col_d4:
-        st.metric("Safety Threshold", "P/E < 18x", "NOCFPS > Div Payout")
-
-    st.markdown("### 📊 Comprehensive DSE Dividend & Valuation Matrix")
-    
-    div_records = []
-    for sym, comp in DSE_COMPANIES_DATABASE.items():
-        div_yield = comp.get("dividend_yield_pct", 0.0)
-        eps = comp.get("eps_annual", 0.0)
-        ltp = comp.get("base_ltp", 0.0)
-        pe = comp.get("p_e_ratio", 0.0)
-        nav = comp.get("nav_per_share", 0.0)
-        sec = comp.get("sector", "Other")
-        
-        # Determine safety grade
-        if div_yield >= 4.5 and pe <= 15:
-            grade = "🌟 Institutional Grade A+"
-        elif div_yield >= 3.0:
-            grade = "✅ Stable Grade A"
-        elif comp.get("is_junk_risk"):
-            grade = "⚠️ High Risk / Junk"
-        else:
-            grade = "ℹ️ Moderate Grade B"
-            
-        div_records.append({
-            "Ticker": sym,
-            "Company Name": comp.get("name", sym),
-            "Sector": sec,
-            "LTP (BDT)": f"৳ {ltp:.2f}",
-            "EPS (BDT)": f"৳ {eps:.2f}",
-            "NAVPS": f"৳ {nav:.2f}",
-            "Div Yield (%)": f"{div_yield:.2f}%",
-            "P/E Ratio": f"{pe:.1f}x",
-            "Sustainability Rating": grade
-        })
-    
-    df_div = pd.DataFrame(div_records)
-    st.dataframe(df_div, use_container_width=True, hide_index=True)
-
-    st.markdown("### 📈 Dividend Yield vs P/E Valuation Comparison")
-    tickers = list(DSE_COMPANIES_DATABASE.keys())
-    yields = [DSE_COMPANIES_DATABASE[k].get("dividend_yield_pct", 0.0) for k in tickers]
-    pes = [DSE_COMPANIES_DATABASE[k].get("p_e_ratio", 0.0) for k in tickers]
-    
-    fig_div = go.Figure()
-    fig_div.add_trace(go.Bar(
-        x=tickers,
-        y=yields,
-        name="Dividend Yield (%)",
-        marker_color="#00e676"
-    ))
-    fig_div.add_trace(go.Scatter(
-        x=tickers,
-        y=pes,
-        name="P/E Ratio (x)",
-        yaxis="y2",
-        mode="lines+markers",
-        line=dict(color="#00b0ff", width=2)
-    ))
-    fig_div.update_layout(
-        template="plotly_dark",
-        paper_bgcolor="#151820",
-        plot_bgcolor="#151820",
-        height=380,
-        yaxis=dict(title="Dividend Yield (%)", showgrid=False),
-        yaxis2=dict(title="P/E Ratio (x)", overlaying="y", side="right", showgrid=False),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1)
-    )
-    st.plotly_chart(fig_div, use_container_width=True)
-
-elif selected_view in ["🦅 Bird's Eye View", "Bird's Eye View", "Market Treemap"]:
-    render_birds_eye_view(active_ticker=active_ticker, full_page=True)
-
-elif selected_view in ["Trending Stocks Chat", "💬 AI Committee Chat"]:
-    render_html(f"""
-    <div style="margin-bottom: 20px;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-            <div>
-                <h2 style='margin:0; font-family:"Outfit", sans-serif; font-size:24px; font-weight:800; color:#f8fafc; letter-spacing:-0.5px;'>
-                    💬 Multi-Persona AI Investment Chatroom
-                </h2>
-                <div style="font-size:12px; color:#64748b; margin-top:2px;">
-                    Active Ticker Focus: <strong style="color:#00e676;">{active_ticker}</strong> ({profile.get('name', active_ticker)}) • Powered by LangGraph Multi-Agent Workflows
-                </div>
-            </div>
-            <span class="live-beacon">
-                <span class="beacon-dot"></span>
-                <span>AI COMMITTEE ONLINE</span>
-            </span>
-        </div>
-    </div>
-    """)
-
-    if "chat_history" not in st.session_state or st.session_state.get("chat_ticker") != active_ticker:
-        st.session_state.chat_history = [
-            {
-                "role": "assistant",
-                "content": f"Hello! I am your AI Investment Committee assistant for **{active_ticker}** ({profile.get('name', active_ticker)}). Current stance is **{action}** with {confidence}% confidence.\n\nYou can ask about floor price risks, fundamental cash flow, technical RSI/MACD signals, or Bull vs Bear arguments in English or বাংলা!",
-                "avatar": "🎯",
-                "persona_name": "Chief Investment Officer"
-            }
-        ]
-        st.session_state.chat_ticker = active_ticker
-
-    col_cp1, col_cp2 = st.columns([3, 1])
-    with col_cp1:
-        persona_options = {
-            "cio": "🎯 CIO Supervisor (Balanced Institutional Stance)",
-            "actuary": "🧮 DSE Quant Actuary (Ex-Price, Break-Even & Risk)",
-            "bull": "🐂 Bull Analyst (Growth Catalysts & Upside)",
-            "bear": "🐻 Bear Analyst (Downside Risks & Floor Traps)",
-            "manipulation": "🕵️ Manipulation Hunter (Sponsor & Junk Radar)",
-            "bangla": "🇧🇩 বাংলা মার্কেট এক্সপার্ট (বাংলায় সার্বিক পরামর্শ)"
-        }
-        selected_persona_key = st.selectbox(
-            "Active Agent Persona:",
-            options=list(persona_options.keys()),
-            format_func=lambda k: persona_options[k],
-            index=0,
-            key="chatroom_persona_sel"
-        )
-    with col_cp2:
-        st.write("")
-        st.write("")
-        if st.button("🗑️ Reset Chat History", key="chatroom_reset_btn", use_container_width=True):
-            st.session_state.chat_history = []
-            st.rerun()
-
-    st.markdown("##### 💡 Suggested Quick Prompts & Hybrid Tools:")
-    qc_col1, qc_col2, qc_col3 = st.columns(3)
-    quick_query_room = None
-    with qc_col1:
-        if st.button("🧮 Ex-Price Predictor", key="cr_q_ex", use_container_width=True):
-            quick_query_room = "Calculate theoretical ex-price and corporate action bonus realignment"
-        if st.button("❓ Should I buy at LTP?", key="cr_q_buy", use_container_width=True):
-            quick_query_room = "Should I buy at the current price?"
-    with qc_col2:
-        if st.button("⚖️ Howla & Break-Even", key="cr_q_be", use_container_width=True):
-            quick_query_room = "Analyze Howla charge, brokerage commission and break-even price"
-        if st.button("🛡️ Floor price risk?", key="cr_q_floor", use_container_width=True):
-            quick_query_room = "What is the floor price risk for this stock?"
-    with qc_col3:
-        if st.button("🛡️ Category & NAV Screener", key="cr_q_cat", use_container_width=True):
-            quick_query_room = "Screen category transition risk and NAV erosion audit"
-        if st.button("🇧🇩 ফান্ডামেন্টাল কেমন?", key="cr_q_fund", use_container_width=True):
-            quick_query_room = f"{active_ticker} কোম্পানির ফান্ডামেন্টাল এবং ক্যাশ ফ্লো কেমন?"
-
-    for msg_idx, msg in enumerate(st.session_state.chat_history):
-        avatar = msg.get("avatar") or ("👤" if msg.get("role") == "user" else "🤖")
-        with st.chat_message(msg.get("role", "assistant"), avatar=avatar):
-            if "persona_name" in msg:
-                st.caption(f"**{msg['persona_name']}**")
-            st.markdown(msg.get("content", ""))
-            
-            # Render In-Chat Interactive Calculator Card if payload present
-            card_type = msg.get("card_type")
-            card_data = msg.get("card_data")
-            if card_type and card_data:
-                if card_type == "ex_price":
-                    render_ex_price_interactive_card(card_data, key_prefix=f"cr_msg_{msg_idx}_ex")
-                elif card_type == "break_even":
-                    render_break_even_interactive_card(card_data, key_prefix=f"cr_msg_{msg_idx}_be")
-                elif card_type == "category_nav":
-                    render_category_nav_interactive_card(card_data, key_prefix=f"cr_msg_{msg_idx}_cat")
-
-    user_input = st.chat_input(f"Ask the committee about {active_ticker} (English / বাংলা)...", key="cr_chat_input")
-    prompt_to_process = quick_query_room or user_input
-    if prompt_to_process:
-        st.session_state.chat_history.append({
-            "role": "user",
-            "content": prompt_to_process,
-            "avatar": "👤"
-        })
-        
-        # Log to User Work History
-        if user:
-            memory_store.log_user_activity(
-                user_email=user["email"],
-                action_type="AI Committee Chat",
-                target_ticker=active_ticker,
-                action_title=f"AI Discussion Query: {active_ticker}",
-                details=f"Persona: {selected_persona_key.upper()} | Prompt: {prompt_to_process[:80]}...",
-                result_verdict="RESPONSE GENERATED",
-                capital_allocated=0.0,
-                status="COMPLETED"
-            )
-        
-        with st.spinner(f"Consulting {PERSONAS.get(selected_persona_key, {}).get('name', 'AI Agent')}..."):
-            history_tuples = [{"role": m["role"], "content": m["content"]} for m in st.session_state.chat_history[:-1]]
-            chat_result = chat_agent.chat(
-                query=prompt_to_process,
-                state=state,
-                persona_key=selected_persona_key,
-                conversation_history=history_tuples
-            )
-            
-            st.session_state.chat_history.append({
-                "role": "assistant",
-                "content": chat_result["response"],
-                "avatar": chat_result["avatar"],
-                "persona_name": chat_result["persona_name"],
-                "card_type": chat_result.get("card_type"),
-                "card_data": chat_result.get("card_data")
-            })
-            st.rerun()
 
 elif selected_view == "Hybrid Funds":
     render_html(f"""

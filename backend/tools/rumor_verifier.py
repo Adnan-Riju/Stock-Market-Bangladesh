@@ -5,10 +5,24 @@ against official DSE Price Sensitive Information (PSI), financial solvency,
 sponsor holding thresholds, and predicts market price impact & liquidity risk.
 """
 # pyright: reportMissingImports=false, reportMissingModuleSource=false
+import os
+import sys
 from typing import Dict, Any, List, Optional
 import re
 import datetime
-from tools.dse_tools import fetch_dse_company_profile, fetch_live_dse_prices
+
+# Ensure backend root is on sys.path
+backend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if backend_dir not in sys.path:
+    sys.path.insert(0, backend_dir)
+
+try:
+    from tools.dse_tools import fetch_dse_company_profile, fetch_live_dse_prices
+except (ImportError, ModuleNotFoundError):
+    try:
+        from backend.tools.dse_tools import fetch_dse_company_profile, fetch_live_dse_prices
+    except (ImportError, ModuleNotFoundError):
+        from dse_tools import fetch_dse_company_profile, fetch_live_dse_prices
 
 def extract_ticker_from_text(text: str) -> Optional[str]:
     """Identifies mentioned DSE ticker symbols from rumor text."""

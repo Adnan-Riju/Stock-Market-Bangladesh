@@ -117,6 +117,17 @@ class PersistentMemoryStore:
                         status TEXT DEFAULT 'COMPLETED'
                     )
                 """)
+                cursor.execute("""
+                    CREATE TABLE IF NOT EXISTS user_holdings (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        user_email TEXT NOT NULL,
+                        symbol TEXT NOT NULL,
+                        shares INTEGER NOT NULL,
+                        avg_buy_price REAL NOT NULL,
+                        purchase_date TEXT NOT NULL,
+                        notes TEXT DEFAULT ''
+                    )
+                """)
                 
                 # Seed default demo accounts if not present
                 cursor.execute("SELECT COUNT(*) FROM user_accounts")
@@ -147,6 +158,25 @@ class PersistentMemoryStore:
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, initial_logs)
                 
+                # Seed default demo portfolio holdings if empty
+                cursor.execute("SELECT COUNT(*) FROM user_holdings")
+                if cursor.fetchone()[0] == 0:
+                    today_str = datetime.datetime.now().strftime("%Y-%m-%d")
+                    demo_holdings = [
+                        ("adnan@dse.com.bd", "SQURPHARMA", 800, 206.50, today_str, "Core Bluechip holding - Solid cash flow"),
+                        ("adnan@dse.com.bd", "GP", 400, 236.00, today_str, "High Dividend Telecom play"),
+                        ("adnan@dse.com.bd", "BRACBANK", 1500, 54.20, today_str, "Banking Sector Foreign Inflow"),
+                        ("adnan@dse.com.bd", "BATBC", 350, 248.00, today_str, "Defensive Yield"),
+                        ("adnan@dse.com.bd", "FUWANGFOOD", 1000, 31.50, today_str, "Speculative small-cap swing"),
+                        ("trader@dse.com.bd", "SQURPHARMA", 1200, 208.00, today_str, "Institutional Allocation"),
+                        ("trader@dse.com.bd", "RENATA", 300, 440.00, today_str, "Pharma Growth"),
+                        ("investor@gmail.com", "BRACBANK", 500, 52.00, today_str, "Long Term Savings")
+                    ]
+                    cursor.executemany("""
+                        INSERT INTO user_holdings (user_email, symbol, shares, avg_buy_price, purchase_date, notes)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                    """, demo_holdings)
+
                 conn.commit()
         except Exception as e:
             logger.warning(f"SQLite initialization note: {e}")
@@ -275,6 +305,7 @@ class PersistentMemoryStore:
             refs = all_mem.get("past_reflections", [])
             if symbol:
                 refs = [r for r in refs if r.get("symbol") == symbol.upper()]
+            return refs
     def get_all_memory(self) -> Dict[str, Any]:
         """Returns full JSON memory contents."""
         try:
@@ -503,15 +534,202 @@ class PersistentMemoryStore:
             logger.error(f"Error fetching user work history: {e}")
             return []
 
-    def clear_user_work_history(self, user_email: str) -> bool:
-        """Clears activity logs for a specific user."""
+    def get_user_holdings(self, user_email: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Fetches active stock holdings for a user or default demo account."""
+        target_email = user_email.strip().lower() if user_email else "adnan@dse.com.bd"
+        try:
+            with sqlite3.connect(SQLITE_DB_FILE) as conn:
+                conn.row_factory = sqlite3.Row
+                cursor = conn.cursor()
+                cursor.execute("""
+                    SELECT * FROM user_holdings 
+                    WHERE LOWER(user_email) = LOWER(?)
+                    ORDER BY id DESC
+                """, (target_email,))
+                rows = cursor.fetchall()
+                return [dict(row) for row in rows]
+        except Exception as e:
+            logger.error(f"Error fetching user holdings: {e}")
+            return []
+
+    def add_or_update_holding(
+        self,
+        user_email: str,
+        symbol: str,
+        shares: int,
+        buy_price: float,
+        notes: str = ""
+    ) -> Dict[str, Any]:
+        """
+        Adds a new stock purchase or averages into an existing position.
+        Updates user balance and logs to user work history automatically.
+        """
+        if shares <= 0 or buy_price <= 0:
+            return {"success": False, "error": "Shares and Buy Price must be greater than zero."}
+
+        target_email = user_email.strip().lower() if user_email else "adnan@dse.com.bd"
+        sym = symbol.strip().upper()
+        now_str = datetime.datetime.now().strftime("%Y-%m-%d")
+        total_cost = float(shares) * float(buy_price)
+
+        try:
+            with sqlite3.connect(SQLITE_DB_FILE) as conn:
+                conn.row_factory = sqlite3.Row
+                cursor = conn.cursor()
+                
+                # Check if position already exists
+                cursor.execute("""
+                    SELECT * FROM user_holdings 
+                    WHERE LOWER(user_email) = LOWER(?) AND UPPER(symbol) = UPPER(?)
+                """, (target_email, sym))
+                existing = cursor.fetchone()
+
+                if existing:
+                    cur_shares = int(existing["shares"])
+                    cur_price = float(existing["avg_buy_price"])
+                    new_shares = cur_shares + shares
+                    new_avg_price = round(((cur_shares * cur_price) + (shares * buy_price)) / new_shares, 2)
+                    
+                    cursor.execute("""
+                        UPDATE user_holdings 
+                        SET shares = ?, avg_buy_price = ?, purchase_date = ?, notes = ?
+                        WHERE id = ?
+                    """, (new_shares, new_avg_price, now_str, notes or existing["notes"], existing["id"]))
+                else:
+                    cursor.execute("""
+                        INSERT INTO user_holdings (user_email, symbol, shares, avg_buy_price, purchase_date, notes)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                    """, (target_email, sym, shares, float(buy_price), now_str, notes))
+
+                # Deduct balance if user profile exists
+                cursor.execute("SELECT balance_bdt FROM user_accounts WHERE LOWER(email) = LOWER(?)", (target_email,))
+                u_row = cursor.fetchone()
+                if u_row:
+                    curr_bal = float(u_row["balance_bdt"])
+                    new_bal = max(0.0, curr_bal - total_cost)
+                    cursor.execute("UPDATE user_accounts SET balance_bdt = ? WHERE LOWER(email) = LOWER(?)", (new_bal, target_email))
+
+                conn.commit()
+
+            # Log to activity history
+            self.log_user_activity(
+                user_email=target_email,
+                action_type="Trade Execution",
+                target_ticker=sym,
+                action_title=f"Bought {shares:,} Shares of {sym}",
+                details=f"Purchased {shares:,} units @ ৳ {buy_price:,.2f}. Total Outflow: ৳ {total_cost:,.2f}",
+                result_verdict="BUY EXECUTED",
+                capital_allocated=total_cost,
+                status="COMPLETED"
+            )
+
+            return {
+                "success": True,
+                "symbol": sym,
+                "shares": shares,
+                "buy_price": buy_price,
+                "total_cost": total_cost
+            }
+        except Exception as e:
+            logger.error(f"Error adding holding: {e}")
+            return {"success": False, "error": str(e)}
+
+    def sell_holding(
+        self,
+        user_email: str,
+        symbol: str,
+        shares_to_sell: int,
+        sell_price: float
+    ) -> Dict[str, Any]:
+        """
+        Sells shares from an existing holding, computes realized P&L,
+        credits proceeds to user account, and logs the trade.
+        """
+        if shares_to_sell <= 0 or sell_price <= 0:
+            return {"success": False, "error": "Shares to sell and Sell Price must be positive."}
+
+        target_email = user_email.strip().lower() if user_email else "adnan@dse.com.bd"
+        sym = symbol.strip().upper()
+
+        try:
+            with sqlite3.connect(SQLITE_DB_FILE) as conn:
+                conn.row_factory = sqlite3.Row
+                cursor = conn.cursor()
+                
+                cursor.execute("""
+                    SELECT * FROM user_holdings 
+                    WHERE LOWER(user_email) = LOWER(?) AND UPPER(symbol) = UPPER(?)
+                """, (target_email, sym))
+                existing = cursor.fetchone()
+
+                if not existing:
+                    return {"success": False, "error": f"You do not own any shares of {sym}."}
+
+                cur_shares = int(existing["shares"])
+                buy_price = float(existing["avg_buy_price"])
+
+                if shares_to_sell > cur_shares:
+                    return {"success": False, "error": f"Cannot sell {shares_to_sell} shares. You only own {cur_shares} shares."}
+
+                proceeds = float(shares_to_sell) * float(sell_price)
+                cost_basis = float(shares_to_sell) * buy_price
+                realized_pnl = proceeds - cost_basis
+                realized_pnl_pct = round(((sell_price - buy_price) / max(0.01, buy_price)) * 100, 2)
+
+                if shares_to_sell == cur_shares:
+                    # Sold all shares
+                    cursor.execute("DELETE FROM user_holdings WHERE id = ?", (existing["id"],))
+                else:
+                    # Partial sale
+                    rem_shares = cur_shares - shares_to_sell
+                    cursor.execute("UPDATE user_holdings SET shares = ? WHERE id = ?", (rem_shares, existing["id"]))
+
+                # Credit user balance
+                cursor.execute("SELECT balance_bdt FROM user_accounts WHERE LOWER(email) = LOWER(?)", (target_email,))
+                u_row = cursor.fetchone()
+                if u_row:
+                    curr_bal = float(u_row["balance_bdt"])
+                    cursor.execute("UPDATE user_accounts SET balance_bdt = ? WHERE LOWER(email) = LOWER(?)", (curr_bal + proceeds, target_email))
+
+                conn.commit()
+
+            # Log to activity history
+            status_pnl = "PROFIT" if realized_pnl >= 0 else "LOSS"
+            self.log_user_activity(
+                user_email=target_email,
+                action_type="Trade Execution",
+                target_ticker=sym,
+                action_title=f"Sold {shares_to_sell:,} Shares of {sym}",
+                details=f"Sold @ ৳ {sell_price:,.2f} (Bought @ ৳ {buy_price:,.2f}). Realized P&L: ৳ {realized_pnl:+,.2f} ({realized_pnl_pct:+.2f}%)",
+                result_verdict=f"SELL EXECUTED ({status_pnl})",
+                capital_allocated=proceeds,
+                status="COMPLETED"
+            )
+
+            return {
+                "success": True,
+                "symbol": sym,
+                "shares_sold": shares_to_sell,
+                "sell_price": sell_price,
+                "proceeds": proceeds,
+                "realized_pnl": realized_pnl,
+                "realized_pnl_pct": realized_pnl_pct
+            }
+        except Exception as e:
+            logger.error(f"Error selling holding: {e}")
+            return {"success": False, "error": str(e)}
+
+    def delete_holding(self, user_email: str, holding_id: int) -> bool:
+        """Deletes a holding entry by ID."""
+        target_email = user_email.strip().lower() if user_email else "adnan@dse.com.bd"
         try:
             with sqlite3.connect(SQLITE_DB_FILE) as conn:
                 cursor = conn.cursor()
-                cursor.execute("DELETE FROM user_work_history WHERE LOWER(user_email) = LOWER(?)", (user_email.strip(),))
+                cursor.execute("DELETE FROM user_holdings WHERE id = ? AND LOWER(user_email) = LOWER(?)", (int(holding_id), target_email))
                 conn.commit()
                 return True
         except Exception:
             return False
 
 memory_store = PersistentMemoryStore()
+
